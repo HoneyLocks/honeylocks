@@ -903,6 +903,8 @@ function pickFB(el){
 }
 /* Libellé clair d'un départ de locks : technique, longueur, taille, options, coiffure — chacun une seule fois.
    Sert aussi à nettoyer les anciennes réservations (ex. "… · Twist · Twist · Medium · Taille Medium (+5€)"). */
+/* Libellé "Départ de locks · …" normalisé. Idempotente (appliquée au libellé déjà formaté enregistré en base).
+   Coiffure protectrice : une seule mention, "Avec … (+5€)" si prise, sinon "Sans …". Copie conforme : api/_service.js */
 function formatService(svc){
   svc=(svc||'').toString();
   if(svc.indexOf('Départ de locks')!==0)return svc;
@@ -910,22 +912,22 @@ function formatService(svc){
   svc.split(' · ').forEach(function(raw){
     var p=raw.trim(),pl=p.toLowerCase();
     if(!p||pl==='départ de locks')return;
-    if(/cheveux courts/.test(pl))len='Courts';
-    else if(/extra longs?/.test(pl))len='Extra longs';
-    else if(/moyens?\/longs?/.test(pl))len='Moyens/Longs';
-    if(/(^|en )twists?$/.test(pl)||pl==='twist')tech='Twist';
+    var known=true,l=/^(cheveux )?(courts?|moyens?\/longs?|extra longs?)\b/.exec(pl);
+    if(l)len=/court/.test(l[2])?'Courts':/extra/.test(l[2])?'Extra longs':'Moyens/Longs';
+    else if(/(^|en )twists?$/.test(pl))tech='Twist';
     else if(/(^|en )vanilles?$/.test(pl))tech='Vanilles';
     else if(/^(taille )?(medium|large)\b/.test(pl))size=/medium/.test(pl)?'Medium':'Large';
     else if(/^sans coiffure protectrice/.test(pl)){}
-    else if(/^coiffure protectrice/.test(pl))coif=true;
-    else if(!/^départ de locks|^cheveux /.test(pl)&&others.indexOf(p)===-1)others.push(p);
+    else if(/^(\+\s*|avec )?coiffure protectrice/.test(pl))coif=true;
+    else known=false;
+    if(!known&&!/^départ de locks|^cheveux /.test(pl)&&others.indexOf(p)===-1)others.push(p);
   });
   var out=['Départ de locks'];
   if(tech)out.push(tech);
   if(len)out.push(len);
   if(size)out.push('Taille '+size);
   out=out.concat(others);
-  out.push(coif?'+ Coiffure protectrice':'Sans coiffure protectrice');
+  out.push(coif?'Avec coiffure protectrice (+5€)':'Sans coiffure protectrice');
   return out.join(' · ');
 }
 function fromOpt(){
@@ -1247,7 +1249,7 @@ function pay(){
   var _baseSvc=S.name,_baseSize=S.size||null,_optsData=S.opts;
   if(S.type==='size'){
     _fullSvc=formatService(_fullSvc);
-    _baseSvc=formatService(S.name+' · '+(S.technique||'')).replace(/ · (\+ Coiffure protectrice|Sans coiffure protectrice)$/,'');
+    _baseSvc=formatService(S.name+' · '+(S.technique||'')).replace(/ · (Avec|Sans) coiffure protectrice.*$/,'');
     _baseSize=null;
     _optsData=S.opts.slice();
     if(!S.opts.some(function(o){return o.key==='coif-prot';}))_optsData.push({name:'Sans coiffure protectrice',price:0});

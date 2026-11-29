@@ -1,6 +1,7 @@
 const { nextSlot, blocksNext, daySlots, majorationOf, ACOMPTE_DEPART, isDepart } = require('./_slots')
 const { isAdmin } = require('./_auth')
 const nodemailer = require('nodemailer')
+const { buildServiceRows } = require('./_service')
 
 function generateToken() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
@@ -46,32 +47,6 @@ function buildIcs({ uid, summary, description, dtstart, dtend }) {
   return lines.join('\r\n') + '\r\n'
 }
 
-function buildServiceRows(service, baseService, baseSize, optsData) {
-  const baseName = baseService || service
-  const opts = []
-  if (baseSize) opts.push({ name: baseSize, price: 0 })
-  if (Array.isArray(optsData)) optsData.forEach(o => opts.push(o))
-
-  const tdBase = 'padding:8px;border-bottom:1px solid #eee'
-  let html = `<tr>
-    <td style="${tdBase};vertical-align:top"><strong>Prestation</strong></td>
-    <td style="${tdBase}">${baseName}</td>
-  </tr>`
-
-  opts.forEach((o, i) => {
-    const isLast = i === opts.length - 1
-    const pad = isLast ? '4px 8px 10px' : '2px 8px'
-    const border = isLast ? '1px solid #eee' : 'none'
-    const priceTag = o.price > 0 ? `+${o.price}€` : o.price < 0 ? `${o.price}€` : '+0€'
-    html += `<tr>
-      <td style="padding:${pad};border-bottom:${border}"></td>
-      <td style="padding:${pad};border-bottom:${border};color:#555;font-size:13px">
-        <span style="color:#c9a84c;font-weight:600">${priceTag}</span> ${o.name}
-      </td>
-    </tr>`
-  })
-  return html
-}
 
 const CONSIGNES = `
   <div style="margin-top:20px;background:#fff8e1;border-left:4px solid #c9a84c;border-radius:0 8px 8px 0;padding:14px 16px">

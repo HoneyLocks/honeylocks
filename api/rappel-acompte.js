@@ -1,5 +1,6 @@
 const { requireAdmin, isAdmin } = require('./_auth')
 const nodemailer = require('nodemailer')
+const { formatService } = require('./_service')
 
 function makeTransport() {
   return nodemailer.createTransport({
@@ -17,7 +18,8 @@ module.exports = async (req, res) => {
   if (!requireAdmin(req, res)) return
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const { nom, email, service, slot, acompte } = req.body
+  const { nom, email, slot, acompte } = req.body
+  const service = formatService(req.body.service)
   if (!email) return res.status(400).json({ error: 'email requis' })
 
   try {
