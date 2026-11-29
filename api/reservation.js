@@ -1,4 +1,6 @@
-const { nextSlot, blocksNext, daySlots, majorationOf, ACOMPTE_DEPART, isDepart } = require('./_slots')
+const { nextSlot, blocksNext, daySlots, majorationOf, checkCreneau, ACOMPTE_DEPART, isDepart } = require('./_slots')
+const { calculer } = require('./_tarifs')
+const { formatService } = require('./_service')
 const { isAdmin } = require('./_auth')
 const { esc, safePhotoUrl, icsText } = require('./_html')
 const nodemailer = require('nodemailer')
@@ -20,9 +22,9 @@ function makeTransport() {
 
 // Construit une date iCal (YYYYMMDDTHHMMSS) à partir de "2026-06-08" + "10:30"
 function icsDate(dateStr, timeStr) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '') || !/^\d{2}:\d{2}$/.test(timeStr || '')) return null
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '') || !/^\d{1,2}:\d{2}$/.test(timeStr || '')) return null
   const d = dateStr.replace(/-/g, '')           // "20260608"
-  const t = timeStr.replace(':', '') + '00'      // "103000"
+  const t = timeStr.padStart(5, '0').replace(':', '') + '00'      // "093000"
   return d + 'T' + t
 }
 
@@ -63,6 +65,40 @@ const CONSIGNES = `
   </div>
 `
 
+// Dernier devis de la cliente (même règle que « J'ai déjà un devis » : le plus récent) -> { service, prix } ou null
+async function devisDe(email) {
+  if (!email) return null
+  const r = await fetch(
+    `${process.env.SUPABASE_URL}/rest/v1/reservations?cliente_email=ilike.${encodeURIComponent(String(email).trim().toLowerCase())}&statut=eq.devis&select=service,prix&order=created_at.desc&limit=1`,
+    { headers: { 'apikey': process.env.SUPABASE_KEY, 'Authorization': `Bearer ${process.env.SUPABASE_KEY}` } }
+  )
+  const rows = await r.json()
+  const d = Array.isArray(rows) ? rows[0] : null
+  const prix = d && d.prix != null ? parseFloat(String(d.prix).replace('€', '').trim()) : NaN
+  return d ? { service: d.service || null, prix: prix > 0 ? prix : null } : null
+}
+
+// Libellés enregistrés (service complet, prestation de base, taille, options) : même construction que le site
+function libelles(c) {
+  const optsStr = c.opts.map(o => o.name + (o.price ? ' (' + (o.price >= 0 ? '+' : '') + o.price + '€)' : '')).join(' · ')
+  let service = c.name + (c.technique ? ' · ' + c.technique : '') + (c.taille ? ' · ' + c.taille : '')
+  if (optsStr) service += ' · ' + optsStr
+  if (c.sansCoif) service += ' · Sans coiffure protectrice'
+  if (c.type === 'size') {
+    const opts = c.opts.slice()
+    if (!c.opts.some(o => o.key === 'coif-prot')) opts.push({ name: 'Sans coiffure protectrice', price: 0 })
+    return {
+      service: formatService(service),
+      baseService: formatService(c.name + ' · ' + (c.technique || '')).replace(/ · (Avec|Sans) coiffure protectrice.*$/, ''),
+      baseSize: null, opts,
+    }
+  }
+  return { service, baseService: c.name, baseSize: c.taille || null, opts: c.opts }
+}
+
+// Acompte : mêmes règles que le site (départ de locks 30 €, devis 20 €, autres 15 €)
+const acompteDuType = t => t === 'size' ? ACOMPTE_DEPART : t === 'devis' ? 20 : 15
+
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
@@ -71,20 +107,50 @@ module.exports = async (req, res) => {
   if (req.method === 'OPTIONS') return res.status(200).end()
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const { nom, prenom, email, service, date_rdv, heure_rdv, prix, prix_base, acompte, baseService, baseSize, optsData, curPhotos, inspoPhotos } = req.body
+  const { nom, prenom, email, date_rdv, heure_rdv, prix, prix_base, acompte, curPhotos, inspoPhotos, choix } = req.body
+  let { service, baseService, baseSize, optsData } = req.body
   const token = generateToken()
   const slotsDuJour = await daySlots(date_rdv)
+  // RDV créé à la main depuis l'admin (sans prix_base) : prix saisi gardé, seules les règles « créneau occupé » s'appliquent
+  const manuelAdmin = prix_base === undefined && isAdmin(req)
+
+  // Réservation cliente : prix, options et libellés recalculés par le serveur à partir des choix (jamais des prix envoyés)
+  let calc = null
+  if (!manuelAdmin) {
+    if (!choix || !choix.svc_id) return res.status(400).json({ error: 'page_obsolete', message: 'Le site a été mis à jour, recharge la page.' })
+    const svcType = (require('./_tarifs').SERVICES[choix.svc_id] || {}).type
+    calc = calculer(choix, svcType === 'devis' ? await devisDe(email) : null)
+    if (calc.erreur) {
+      console.warn('[reservation] refusée :', calc.erreur, JSON.stringify(choix))
+      return res.status(400).json({ error: 'prestation', message: calc.erreur })
+    }
+    const prixNavigateur = parseFloat(String(prix_base).replace('€', '').trim())
+    if (prixNavigateur !== calc.prix) console.warn(`[reservation] prix du navigateur (${prix_base}) ≠ prix serveur (${calc.prix}) pour ${choix.svc_id} : le prix serveur est utilisé`)
+    const l = libelles(calc)
+    service = l.service; baseService = l.baseService; baseSize = l.baseSize; optsData = l.opts
+  }
+
+  // Créneau : ouvert, libre, règles du site (409 sinon, rien n'est enregistré ni envoyé)
+  let refus
+  try {
+    refus = await checkCreneau({ date: date_rdv, heure: heure_rdv, service, devis: calc && calc.type === 'devis', admin: manuelAdmin, slots: slotsDuJour })
+  } catch (e) {
+    console.error('[reservation] contrôle du créneau impossible :', e.message)
+    return res.status(500).json({ error: 'erreur', message: "La réservation n'a pas pu être vérifiée." })
+  }
+  if (refus) {
+    console.warn('[reservation] créneau refusé', date_rdv, heure_rdv, ':', refus)
+    return res.status(409).json({ error: 'creneau', message: refus })
+  }
 
   // Majoration du créneau (fêtes…) : relue côté serveur dans slots_config, jamais reprise du navigateur.
   // Départ de locks / vanilles : c'est la majoration du créneau de départ qui s'applique.
-  // RDV créé à la main depuis l'admin (sans prix_base) : le prix saisi est gardé tel quel.
-  const manuelAdmin = prix_base === undefined && isAdmin(req)
   const majoration = manuelAdmin ? 0 : majorationOf(slotsDuJour, heure_rdv)
-  const baseNum = parseFloat(String(prix_base !== undefined ? prix_base : (prix || '')).replace('€', '').trim()) || 0
+  const baseNum = calc ? calc.prix : (parseFloat(String(prix || '').replace('€', '').trim()) || 0)
   const prixNum = manuelAdmin ? baseNum : baseNum + majoration
-  const prixStr = (prix || prix_base !== undefined) ? String(prixNum) : null
-  // Départ de locks (twist ou vanilles) : acompte fixé côté serveur (30 €), quelle que soit la valeur envoyée par le navigateur
-  const acompteNum = isDepart(service) ? ACOMPTE_DEPART : (parseFloat(acompte) || 0)
+  const prixStr = (calc || prix) ? String(prixNum) : null
+  // Acompte fixé côté serveur : règles du site (départ de locks 30 €) ; RDV admin : valeur envoyée, 30 € si départ
+  const acompteNum = calc ? acompteDuType(calc.type) : (isDepart(service) ? ACOMPTE_DEPART : (parseFloat(acompte) || 0))
   const resteNum = Math.max(0, prixNum - acompteNum)
   const majRow = majoration > 0 ? `<tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prix</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${baseNum}€</td></tr><tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Majoration créneau</strong></td><td style="padding:8px;border-bottom:1px solid #eee;color:#c9a84c"><strong>+${majoration}€</strong></td></tr>` : ''
 
@@ -113,9 +179,16 @@ module.exports = async (req, res) => {
       notes: JSON.stringify({ baseService: baseService || null, baseSize: baseSize || null, opts: optsData || [], acompte: acompteNum, curPhotos: (Array.isArray(curPhotos) ? curPhotos : []).map(safePhotoUrl).filter(Boolean), inspoPhotos: (Array.isArray(inspoPhotos) ? inspoPhotos : []).map(safePhotoUrl).filter(Boolean), bloque_suivant: bloqueSuivant, majoration })
     })
   })
-  const sbData = await sbRes.json()
+  const sbData = await sbRes.json().catch(() => null)
   console.log('Supabase reservation INSERT status:', sbRes.status)
   console.log('Supabase reservation INSERT response:', JSON.stringify(sbData))
+  // Échec d'enregistrement : erreur renvoyée au site et AUCUN mail envoyé
+  if (!sbRes.ok) {
+    // Contrainte d'unicité (un seul RDV confirmé par date + heure) : deux validations simultanées
+    if (sbRes.status === 409 || (sbData && sbData.code === '23505'))
+      return res.status(409).json({ error: 'creneau', message: "Ce créneau vient d'être pris." })
+    return res.status(500).json({ error: 'erreur', message: "La réservation n'a pas pu être enregistrée." })
+  }
 
   // Photos disponibles dans l'espace admin du site (via notes JSON en Supabase), pas dans les mails
 
@@ -255,5 +328,5 @@ module.exports = async (req, res) => {
     ] : [])
   ])
 
-  res.status(200).json({ success: true })
+  res.status(200).json({ success: true, prix: prixNum, acompte: acompteNum })
 }

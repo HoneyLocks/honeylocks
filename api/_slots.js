@@ -52,4 +52,64 @@ async function nextSlot(date, heure, slots) {
   return nextFromTimes(slots ? slots.map(s => s.time) : DEFAULT_TIMES, heure)
 }
 
-module.exports = { ACOMPTE_DEPART, isDepart, nextSlot, nextFromTimes, blocksNext, daySlots, majorationOf, toMin, DEFAULT_TIMES }
+// ── Contrôle d'un créneau avant réservation (mêmes règles que le site) ──
+
+const sbHeaders = () => ({ 'apikey': process.env.SUPABASE_KEY, 'Authorization': `Bearer ${process.env.SUPABASE_KEY}` })
+
+// Date (AAAA-MM-JJ) et heure actuelles à Paris
+function parisNow(now = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false })
+    .formatToParts(now).map(x => [x.type, x.value]))
+  const today = `${p.year}-${p.month}-${p.day}`
+  const d = new Date(Date.UTC(+p.year, +p.month - 1, +p.day + 1))
+  return { today, tomorrow: d.toISOString().slice(0, 10), hour: parseInt(p.hour, 10) % 24 }
+}
+
+// RDV confirmés du jour : [{ heure_rdv, service, notes }]
+async function dayBookings(date) {
+  const r = await fetch(
+    `${process.env.SUPABASE_URL}/rest/v1/reservations?date_rdv=eq.${encodeURIComponent(date)}&statut=eq.confirm%C3%A9&select=heure_rdv,service,notes`,
+    { headers: sbHeaders() }
+  )
+  if (!r.ok) throw new Error('lecture reservations ' + r.status)
+  const rows = await r.json()
+  return Array.isArray(rows) ? rows : []
+}
+
+/*
+  Vérifie qu'un créneau peut être réservé. Renvoie null si OK, sinon le message (réponse 409).
+  - admin (RDV créé à la main) : seulement « créneau déjà occupé ».
+  - cliente : date ni passée ni aujourd'hui (DM), pas demain après 20h (DM) ; créneau ouvert dans slots_config ;
+    libre (ni RDV, ni bloqué par un départ juste avant) ; départ de locks / vanilles : créneau suivant libre ;
+    prestation hors devis : aucune autre prestation hors Retwist/Démêlage ce jour-là.
+*/
+async function checkCreneau({ date, heure, service, devis, admin, slots, now }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || toMin(heure) === null) return 'Date ou heure du créneau invalide.'
+  const times = (slots && slots.length ? slots : DEFAULT_TIMES.map(t => ({ time: t, on: false }))).map(s => s.time)
+  const bookings = await dayBookings(date)
+  const booked = new Set()
+  for (const b of bookings) {
+    let n = {}
+    try { n = JSON.parse(b.notes || '{}') || {} } catch (e) {}
+    const suivant = n.bloque_suivant !== undefined ? n.bloque_suivant : (blocksNext(b.service) ? nextFromTimes(times, b.heure_rdv) : null)
+    ;[b.heure_rdv, suivant].forEach(t => { if (toMin(t) !== null) booked.add(toMin(t)) })
+  }
+  const cur = toMin(heure)
+  if (booked.has(cur)) return 'Ce créneau est déjà occupé.'
+  if (admin) return null
+
+  const { today, tomorrow, hour } = parisNow(now)
+  if (date < today) return 'Ce créneau est passé.'
+  if (date === today || (date === tomorrow && hour >= 20)) return 'Ce créneau se réserve en DM sur Instagram.'
+  const slot = (slots || []).find(s => toMin(s.time) === cur)
+  if (!slot || !slot.on) return "Ce créneau n'est pas ouvert à la réservation."
+  if (blocksNext(service)) {
+    const nxt = nextFromTimes(times, heure)
+    if (nxt && booked.has(toMin(nxt))) return 'Cette prestation prend deux créneaux et le créneau suivant est déjà pris.'
+  }
+  if (!devis && bookings.some(b => { const s = b.service || ''; return s.indexOf('Retwist') === -1 && s.indexOf('Démêlage') === -1 }))
+    return 'Une seule prestation de ce type est possible par jour et ce jour est déjà pris.'
+  return null
+}
+
+module.exports = { checkCreneau, parisNow, ACOMPTE_DEPART, isDepart, nextSlot, nextFromTimes, blocksNext, daySlots, majorationOf, toMin, DEFAULT_TIMES }

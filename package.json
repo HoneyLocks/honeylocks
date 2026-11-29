@@ -1,6 +1,9 @@
 {
   "name": "honeylocks",
   "version": "1.0.0",
+  "scripts": {
+    "vercel-build": "node scripts/check-tarifs.js"
+  },
   "dependencies": {
     "@supabase/supabase-js": "^2.39.0",
     "node-fetch": "^2.7.0",
