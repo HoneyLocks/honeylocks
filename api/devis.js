@@ -1,6 +1,7 @@
 const { requireAdmin, isAdmin } = require('./_auth')
 const { esc, safePhotoUrl } = require('./_html')
 const nodemailer = require('nodemailer')
+const { mailDevis } = require('./_mails')
 
 function makeTransport() {
   return nodemailer.createTransport({
@@ -58,8 +59,8 @@ module.exports = async (req, res) => {
   if (req.method === 'OPTIONS') return res.status(200).end()
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const { nom, prenom, email: emailRaw, service, prix, message, photos } = req.body
-  const email = emailRaw ? emailRaw.toLowerCase().trim() : emailRaw
+  const { nom, prenom, email: emailRaw, service, prix, message, photos, id: devisId } = req.body
+  let email = emailRaw ? emailRaw.toLowerCase().trim() : emailRaw
   const prixStr = prix ? prix.toString().replace('€', '').trim() : null
   const isQuote = prixStr && prixStr.toLowerCase() !== 'sur devis' && !isNaN(parseFloat(prixStr))
 
@@ -116,37 +117,34 @@ module.exports = async (req, res) => {
       return res.status(500).json({ error: 'Supabase insert failed', detail: sbData })
     }
   } else {
-    // Envoi du prix par l'admin : PATCH la ligne existante
+    // Envoi du prix par l'admin : PATCH de CE devis uniquement (par id), jamais de tous les devis d'une même adresse
+    if (!devisId) return res.status(400).json({ error: 'id requis', message: 'Le site a été mis à jour, recharge la page puis renvoie le devis.' })
     const patchRes = await fetch(
-      `${process.env.SUPABASE_URL}/rest/v1/reservations?cliente_email=eq.${encodeURIComponent(email)}&statut=eq.devis`,
+      `${process.env.SUPABASE_URL}/rest/v1/reservations?id=eq.${encodeURIComponent(devisId)}&statut=eq.devis`,
       {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           'apikey': process.env.SUPABASE_KEY,
-          'Authorization': `Bearer ${process.env.SUPABASE_KEY}`
+          'Authorization': `Bearer ${process.env.SUPABASE_KEY}`,
+          'Prefer': 'return=representation'
         },
         body: JSON.stringify({ prix: prixStr })
       }
     )
     console.log('[devis] Supabase PATCH prix status:', patchRes.status)
+    const patched = await patchRes.json().catch(() => null)
+    const row = patchRes.ok && Array.isArray(patched) ? patched[0] : null
+    // Aucun devis mis à jour : rien n'est envoyé
+    if (!row) return res.status(patchRes.ok ? 404 : 500).json({ error: 'erreur', message: "Le prix n'a pas pu être enregistré (devis introuvable)." })
+    // Le mail part à l'adresse enregistrée sur ce devis (celle éventuellement corrigée dans l'admin)
+    if (row.cliente_email) email = row.cliente_email
   }
 
   const prenom_ = prenom || nom || 'toi'
 
   const htmlBody = isQuote
-    ? `<div style="font-family:sans-serif;max-width:500px;margin:0 auto">
-        <h2 style="color:#c9a84c">Honey Locks 🍯</h2>
-        <p>Bonjour ${esc(prenom_)},</p>
-        <p>Voici ton devis personnalisé :</p>
-        <table style="width:100%;border-collapse:collapse">
-          <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prestation</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(service)}</td></tr>
-          <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prix</strong></td><td style="padding:8px;border-bottom:1px solid #eee;color:#c9a84c;font-size:18px"><strong>${esc(prixStr)}€</strong></td></tr>
-        </table>
-        ${message ? `<p style="margin-top:16px;padding:12px;background:#f9f9f9;border-radius:8px">${esc(message).replace(/\n/g, '<br>')}</p>` : ''}
-        <p style="margin-top:20px">Maintenant que tu as ton devis, tu peux réserver ton créneau directement ici 👉 <a href="https://honeylocks.fr">https://honeylocks.fr</a></p>
-        <p style="color:#999;font-size:12px">Honey Locks · Lyon · Disponible 7j/7</p>
-      </div>`
+    ? mailDevis({ prenom: prenom_, service, prixStr, message }).html
     : `<div style="font-family:sans-serif;max-width:500px;margin:0 auto">
         <h2 style="color:#c9a84c">Honey Locks 🍯</h2>
         <p>Bonjour ${esc(prenom_)},</p>

@@ -291,7 +291,10 @@ textarea{resize:vertical;min-height:66px}
 .bk .meta{font-size:12px;color:var(--dim);margin-bottom:8px}
 .bk-actions{display:flex;gap:8px;flex-wrap:wrap}
 .bk-actions button{flex:1;min-width:46%;border:none;border-radius:9px;padding:9px;font-family:inherit;font-size:12px;cursor:pointer}
-.bk-ok{background:rgba(255,255,255,.07);color:var(--dim);border:1px solid var(--border)!important}.bk-ok.paid{background:var(--success);color:#fff;border-color:var(--success)!important}.bk-rappel{background:rgba(201,168,76,.15);color:var(--honey);border:1px solid rgba(201,168,76,.3)!important}.bk-del{background:rgba(196,106,90,.2);color:var(--danger);border:1px solid rgba(196,106,90,.3)!important}.bk-resched{background:rgba(91,168,115,.15);color:#5BA873;border:1px solid rgba(91,168,115,.3)!important}
+.bk-ok{background:rgba(255,255,255,.07);color:var(--dim);border:1px solid var(--border)!important}.bk-ok.paid{background:var(--success);color:#fff;border-color:var(--success)!important}.bk-rappel{background:rgba(201,168,76,.15);color:var(--honey);border:1px solid rgba(201,168,76,.3)!important}.bk-del{background:rgba(196,106,90,.2);color:var(--danger);border:1px solid rgba(196,106,90,.3)!important}.bk-resched{background:rgba(91,168,115,.15);color:#5BA873;border:1px solid rgba(91,168,115,.3)!important}.bk-email{background:rgba(255,255,255,.07);color:var(--text,#eee);border:1px solid var(--border)!important}
+.em-box{margin-top:10px}.em-box .qin{flex-wrap:wrap;margin-top:0}.em-box input{min-width:0;width:100%;flex:1 1 100%}.em-box .qin button{flex:1;padding:10px 16px}
+.em-msg{font-size:12.5px;line-height:1.5;margin-top:8px;border-radius:9px;padding:8px 10px}.em-err{color:var(--danger);background:rgba(196,106,90,.12)}.em-ok{color:var(--success);background:rgba(91,168,115,.12)}.em-warn{color:var(--honey);background:rgba(201,168,76,.12)}
+.em-resend{width:100%;margin-top:8px;border:1px solid rgba(201,168,76,.3);background:rgba(201,168,76,.15);color:var(--honey);border-radius:9px;padding:10px;font-family:inherit;font-size:12.5px;cursor:pointer}.em-resend[disabled]{opacity:.5;cursor:default}
 .crdv-result{padding:10px 12px;border:1px solid var(--border);border-radius:10px;margin-top:6px;cursor:pointer;font-size:13px}
 .crdv-result:hover{border-color:var(--honey)}
 .empty{font-size:13px;color:var(--dim);text-align:center;padding:24px 0}
@@ -797,7 +800,7 @@ var S={id:null,name:null,type:null,base:0,size:null,technique:null,opts:[],optTo
   inspo:false,fulaniFront:null,fulaniBack:null,sansCoif:false,
   curPhotos:[],inspoPhotos:[],
   reqs:[],
-  bookings:[],rdv:0,ac:0,slots:{},persoEvents:[],reschedulingId:null,
+  bookings:[],rdv:0,ac:0,slots:{},persoEvents:[],reschedulingId:null,emailEdit:null,emailRes:null,
   quotedOffset:0,quotedTotal:0,devisSearchActive:false,devisSearchResults:[],crdvResults:[]};
 
 /* PAGE NAV */
@@ -1435,7 +1438,8 @@ function refreshAdmin(){
     if(r.sansCoif)h+='<div class="rqd">✂️ Sans coiffure (-5€)</div>';
     if(r.status==='pending')h+='<div class="qin"><input type="number" id="q-'+_idAttr(r.id)+'" placeholder="Prix €" inputmode="numeric"><button onclick="sendQuote('+_idAttr(r.id)+')">Envoyer</button></div>';
     else h+='<div class="rqd" style="color:var(--success)">✓ Devis : '+escHtml(r.price)+'€ — peut réserver librement</div>';
-    h+='<div class="bk-actions" style="margin-top:8px"><button class="bk-del" onclick="deleteDevis(\''+_idAttr(r.id)+'\')">🗑 Supprimer</button></div>';
+    h+='<div class="bk-actions" style="margin-top:8px"><button class="bk-email" onclick="openEmailEdit(\'dv\',\''+_idAttr(r.id)+'\')">✉️ Modifier l\'email</button><button class="bk-del" onclick="deleteDevis(\''+_idAttr(r.id)+'\')">🗑 Supprimer</button></div>';
+    h+=_emailBlock('dv',r.id,r.email,r.status==='quoted');
     h+='</div>';
   });
   if(!devisSearch&&S.quotedOffset<S.quotedTotal){h+='<button class="btn ghost" style="width:100%;margin-top:4px" onclick="loadMoreDevis()">Charger plus de devis ('+S.quotedOffset+'/'+S.quotedTotal+')</button>';}
@@ -1457,6 +1461,7 @@ function refreshAdmin(){
     b+='<div class="bk"><h4>'+escHtml(bk.service)+'</h4><div class="meta">'+escHtml(bkMeta)+'</div>'+bkExtra+'<div class="bk-actions"><button class="bk-ok'+(bk.acomptePaye?' paid':'')+'" onclick="markAcompte(\''+_idAttr(bk.id)+'\','+(!bk.acomptePaye)+')">'+(bk.acomptePaye?'✅ Acompte reçu':'⏳ Acompte reçu')+'</button>';
     if(bk.email)b+='<button class="bk-rappel" onclick="sendRappel('+_idAttr(bk.id)+')">💸 Rappel acompte</button>';
     b+='<button class="bk-resched" onclick="openReschedule(\''+_idAttr(bk.id)+'\')">📅 Décaler</button>';
+    b+='<button class="bk-email" onclick="openEmailEdit(\'bk\',\''+_idAttr(bk.id)+'\')">✉️ Modifier l\'email</button>';
     b+='<button class="bk-del" onclick="delBk('+_idAttr(bk.id)+')">🗑 Annuler RDV</button></div>';
     if(String(S.reschedulingId)===String(bk.id)){
       b+='<div class="qin" style="flex-wrap:wrap;margin-top:10px">'
@@ -1466,6 +1471,7 @@ function refreshAdmin(){
         +'<button class="btn ghost" style="padding:0 16px" onclick="cancelReschedule()">Annuler</button>'
         +'</div>';
     }
+    b+=_emailBlock('bk',bk.id,bk.email,true);
     b+='</div>';
   });
   if(!b)b='<div class="empty">Aucune réservation à venir.</div>';
@@ -1658,6 +1664,82 @@ function applyMajBulk(){
 }
 function addSlotDay(iso){if(!S.slots[iso])S.slots[iso]=[];S.slots[iso].push({time:'',on:true});_doRenderSlotsAdmin();}
 
+/* ── Correction de l'adresse email (RDV : kind 'bk', devis : kind 'dv') ──
+   Seule l'adresse de CETTE fiche change côté serveur (aucune fusion, aucune suppression).
+   Contrôle du format : copie conforme de api/_email.js. */
+function _normEmail(s){return (s==null?'':s).toString().replace(/\s+/g,'').toLowerCase();}
+function _emailOk(e){
+  if(typeof e!=='string'||e.length>254)return false;
+  if(!/^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(e))return false;
+  var p=e.split('@');
+  if(p[0].length>64||p[0].charAt(0)==='.'||p[0].slice(-1)==='.'||e.indexOf('..')>-1)return false;
+  return p[1].split('.').every(function(x){return x&&x.charAt(0)!=='-'&&x.slice(-1)!=='-';});
+}
+var _EMAIL_INVALIDE='Adresse email invalide. Vérifie qu\'elle ressemble à prenom@exemple.com (sans espace ni accent).';
+function _emKey(kind,id){return kind+':'+String(id);}
+/* Bloc affiché sous la fiche : champ de saisie, ou résultat (avertissement + renvoi du mail) */
+function _emailBlock(kind,id,email,canResend){
+  var key=_emKey(kind,id),idA=_idAttr(id),h='';
+  if(S.emailEdit===key){
+    h+='<div class="em-box"><div class="qin">'
+      +'<input type="email" id="em-in-'+kind+'-'+idA+'" value="'+escHtml(email||'')+'" placeholder="adresse@exemple.com" inputmode="email" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">'
+      +'<button onclick="submitEmailEdit(\''+kind+'\',\''+idA+'\')">Valider</button>'
+      +'<button class="btn ghost" onclick="cancelEmailEdit()">Annuler</button>'
+      +'</div><div class="em-msg em-err" id="em-err-'+kind+'-'+idA+'" style="display:none"></div></div>';
+  } else if(S.emailRes&&S.emailRes.key===key){
+    var R=S.emailRes;
+    h+='<div class="em-box"><div class="em-msg em-ok">✅ Adresse corrigée : '+escHtml(R.email)+(R.ancien?'<br><span style="opacity:.75">Ancienne : '+escHtml(R.ancien)+'</span>':'')+'</div>';
+    if(R.autres&&(R.autres.devis||R.autres.rdv)){
+      h+='<div class="em-msg em-warn">⚠️ Cette adresse a déjà '+escHtml(R.autres.devis)+' devis / '+escHtml(R.autres.rdv)+' RDV. Rien n\'a été fusionné : chaque fiche reste séparée.'
+        +(R.autres.devis&&kind==='dv'?' Dans la liste des devis, un seul devis par adresse est affiché.':'')+'</div>';
+    } else if(!R.autres){
+      h+='<div class="em-msg em-warn">⚠️ Impossible de vérifier si cette adresse est déjà utilisée ailleurs.</div>';
+    }
+    if(canResend){
+      if(R.sent)h+='<div class="em-msg em-ok">📩 Mail renvoyé à '+escHtml(R.sent)+'</div>';
+      else h+='<button class="em-resend" id="em-rs-'+kind+'-'+idA+'"'+(R.sending?' disabled':'')+' onclick="resendAfterEmail(\''+kind+'\',\''+idA+'\')">'+(kind==='bk'?'📩 Renvoyer le mail de confirmation à la nouvelle adresse':'📩 Renvoyer le devis à la nouvelle adresse')+'</button>';
+      if(R.err)h+='<div class="em-msg em-err">'+escHtml(R.err)+'</div>';
+    }
+    h+='<button class="btn ghost" style="width:100%;margin-top:8px;padding:8px;font-size:12px" onclick="closeEmailRes()">Fermer</button></div>';
+  }
+  return h;
+}
+function openEmailEdit(kind,id){S.emailEdit=_emKey(kind,id);S.emailRes=null;refreshAdmin();var el=document.getElementById('em-in-'+kind+'-'+_idAttr(id));if(el){el.focus();}}
+function cancelEmailEdit(){S.emailEdit=null;refreshAdmin();}
+function closeEmailRes(){S.emailRes=null;refreshAdmin();}
+function _emailShowErr(kind,id,msg){var e=document.getElementById('em-err-'+kind+'-'+_idAttr(id));if(e){e.textContent=msg;e.style.display='block';}else alert(msg);}
+function submitEmailEdit(kind,id){
+  var input=document.getElementById('em-in-'+kind+'-'+_idAttr(id));
+  if(!input)return;
+  var email=_normEmail(input.value);
+  input.value=email;
+  if(!_emailOk(email)){_emailShowErr(kind,id,_EMAIL_INVALIDE);return;}
+  fetch(kind==='bk'?'/api/admin-bookings':'/api/admin-devis',{
+    method:'PATCH',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'email',id:id,email:email})
+  }).then(function(r){return r.json().catch(function(){return{};});}).then(function(d){
+    if(!d||!d.success){_emailShowErr(kind,id,(d&&d.message)||'Erreur : l\'adresse n\'a pas été enregistrée.');return;}
+    /* Mise à jour locale de la fiche (aucune autre donnée touchée) */
+    var lists=kind==='bk'?[S.bookings]:[S.reqs,S.devisSearchResults];
+    lists.forEach(function(l){(l||[]).forEach(function(x){if(String(x.id)===String(id))x.email=d.email;});});
+    S.emailEdit=null;
+    S.emailRes={key:_emKey(kind,id),email:d.email,ancien:d.ancien_email||'',autres:d.autres||null};
+    refreshAdmin();
+  }).catch(function(){_emailShowErr(kind,id,'Erreur réseau : l\'adresse n\'a pas été enregistrée.');});
+}
+function resendAfterEmail(kind,id){
+  var R=S.emailRes;
+  if(!R||R.key!==_emKey(kind,id)||R.sending)return;
+  R.sending=true;R.err=null;refreshAdmin();
+  fetch(kind==='bk'?'/api/admin-bookings':'/api/admin-devis',{
+    method:'PATCH',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'renvoi',id:id})
+  }).then(function(r){return r.json().catch(function(){return{};});}).then(function(d){
+    R.sending=false;
+    if(d&&d.success)R.sent=d.email;else R.err=(d&&d.message)||'Le mail n\'a pas pu partir.';
+    refreshAdmin();
+  }).catch(function(){R.sending=false;R.err='Erreur réseau : mail non envoyé.';refreshAdmin();});
+}
 function sendQuote(id){
   var v=document.getElementById('q-'+id).value;
   if(!v)return;
@@ -1676,13 +1758,16 @@ function sendQuote(id){
       email: r.email,
       service: 'Locks (' + r.count + ' locks)',
       prix: v + '€',
-      message: r.notes || ''
+      message: r.notes || '',
+      id: r.id
     })
   }).then(function(res){
     console.log('sendQuote: réponse API status=',res.status);
-    return res.json();
+    return res.json().catch(function(){return{};});
   }).then(function(d){
     console.log('sendQuote: réponse API body=',JSON.stringify(d));
+    /* Prix non enregistré (devis introuvable…) : la fiche repasse « À traiter » */
+    if(!d||!d.success){r.status='pending';r.price=null;if(rSearch){rSearch.status='pending';rSearch.price=null;}refreshAdmin();alert('⚠️ '+((d&&d.message)||'Le devis n\'a pas été envoyé.'));}
   }).catch(function(e){console.log('sendQuote: erreur fetch',e);});
 }
 function deleteDevis(id){

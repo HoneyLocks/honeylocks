@@ -5,6 +5,7 @@ const { isAdmin } = require('./_auth')
 const { esc, safePhotoUrl, icsText } = require('./_html')
 const nodemailer = require('nodemailer')
 const { buildServiceRows } = require('./_service')
+const { mailConfirmation, majRowHtml } = require('./_mails')
 
 function generateToken() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
@@ -152,7 +153,7 @@ module.exports = async (req, res) => {
   // Acompte fixé côté serveur : règles du site (départ de locks 30 €) ; RDV admin : valeur envoyée, 30 € si départ
   const acompteNum = calc ? acompteDuType(calc.type) : (isDepart(service) ? ACOMPTE_DEPART : (parseFloat(acompte) || 0))
   const resteNum = Math.max(0, prixNum - acompteNum)
-  const majRow = majoration > 0 ? `<tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prix</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${baseNum}€</td></tr><tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Majoration créneau</strong></td><td style="padding:8px;border-bottom:1px solid #eee;color:#c9a84c"><strong>+${majoration}€</strong></td></tr>` : ''
+  const majRow = majRowHtml(majoration, baseNum)
 
   // Départ de locks / vanilles : le créneau suivant de la journée est bloqué aussi
   const bloqueSuivant = blocksNext(service) ? await nextSlot(date_rdv, heure_rdv, slotsDuJour) : null
@@ -252,42 +253,7 @@ module.exports = async (req, res) => {
     transport.sendMail({
       from: `"Honey Locks 🍯" <${process.env.GMAIL_USER}>`,
       to: email,
-      subject: '✅ Rendez-vous confirmé — Honey Locks',
-      html: `
-        <div style="font-family:sans-serif;max-width:500px;margin:0 auto">
-          <div style="background:#fff3cd;border-left:4px solid #ff8c00;border-radius:0 8px 8px 0;padding:14px 16px;margin-bottom:20px">
-            <p style="margin:0;font-weight:700;color:#7a3f00;font-size:14px">⚠️ IMPORTANT : La réception de ce mail ne confirme pas le paiement de votre acompte. Votre rendez-vous ne sera confirmé qu'après réception de l'acompte sur PayPal. Si vous n'avez pas encore payé, merci de le faire dès maintenant.</p>
-          </div>
-          <h2 style="color:#c9a84c">Honey Locks 🍯</h2>
-          <p>Bonjour ${esc(prenom || nom)},</p>
-          <p>Ton rendez-vous est confirmé !</p>
-          <table style="width:100%;border-collapse:collapse">
-            ${buildServiceRows(service, baseService, baseSize, optsData)}
-            <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Date</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(date_rdv)}</td></tr>
-            <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Heure</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(heure_rdv)}</td></tr>
-            ${majRow}
-            <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prix total</strong></td><td style="padding:8px;border-bottom:1px solid #eee;color:#c9a84c"><strong>${prixNum}€</strong></td></tr>
-            <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Acompte payé</strong></td><td style="padding:8px;border-bottom:1px solid #eee">−${acompteNum}€</td></tr>
-            <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Reste le jour J</strong></td><td style="padding:8px;border-bottom:1px solid #eee;font-size:17px"><strong>${resteNum}€</strong></td></tr>
-          </table>
-          <p style="margin-top:16px">💵 Paiement le jour J en <strong>espèces uniquement</strong>.</p>
-          <p>⚠️ L'acompte versé est <strong>non remboursable</strong>.</p>
-          <p>📍 L'adresse exacte du salon te sera envoyée par mail la veille de ton rendez-vous à 9h30.</p>
-          <p style="margin-top:16px;font-size:13px;color:#888">Tu ne peux pas venir ? <a href="https://honeylocks.fr/api/annulation?token=${token}" style="color:#c9a84c">Annule ton rendez-vous ici</a> — ⚠️ L'acompte reste non remboursable.</p>
-          <div style="margin-top:20px;background:#fff8e1;border-left:4px solid #c9a84c;border-radius:0 8px 8px 0;padding:14px 16px">
-            <p style="margin:0 0 8px;font-weight:700;color:#7a5c00;font-size:13px">📋 Consignes importantes</p>
-            <ul style="margin:0;padding-left:18px;color:#555;font-size:12.5px;line-height:1.9">
-              <li>Cheveux propres et démêlés obligatoires le jour J</li>
-              <li>Venir avec les cheveux secs sans produits (sans cire, huile ni crème)</li>
-              <li>Si les cheveux ne sont pas étirés un supplément de 15€ sera facturé</li>
-              <li>Retard de plus de 20 min : supplément de 10€ facturé</li>
-              <li>Retard de plus de 30 min : rendez-vous annulé, acompte non remboursé</li>
-              <li>Cheveux sales ou non démêlés : prestation annulée, acompte non remboursé</li>
-            </ul>
-          </div>
-          <p style="color:#999;font-size:12px;margin-top:16px">Honey Locks · Lyon · Disponible 7j/7</p>
-        </div>
-      `
+      ...mailConfirmation({ nomAffiche: prenom || nom, service, baseService, baseSize, optsData, date_rdv, heure_rdv, majoration, baseNum, prixNum, acompteNum, resteNum, token })
     }).then(info => console.log('Email cliente envoyé:', info.messageId))
       .catch(e => console.error('Email cliente error:', e.message)),
 

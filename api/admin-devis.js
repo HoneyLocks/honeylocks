@@ -1,4 +1,7 @@
 const { requireAdmin, isAdmin } = require('./_auth')
+const { actionEmail } = require('./_email')
+const { mailDevisDepuisRow } = require('./_mails')
+const nodemailer = require('nodemailer')
 // Insensible casse + accents : "ocean" doit matcher "Océane".
 function normalize(str) {
   return (str || '').toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -6,10 +9,39 @@ function normalize(str) {
 
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'GET, DELETE, OPTIONS')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, PATCH, DELETE, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-admin-key')
   if (req.method === 'OPTIONS') return res.status(200).end()
   if (!requireAdmin(req, res)) return
+
+  if (req.method === 'PATCH') {
+    const action = req.body && req.body.action
+    // Correction de l'adresse email : seule la colonne cliente_email de CE devis change (aucune fusion, aucune suppression)
+    if (action === 'email') return actionEmail(req, res, 'devis')
+    // Renvoi du devis chiffré à l'adresse enregistrée (prix enregistré, rien n'est recalculé)
+    if (action === 'renvoi') {
+      const rid = req.body.id
+      if (!rid) return res.status(400).json({ error: 'id requis', message: 'Devis introuvable.' })
+      const r = await fetch(`${process.env.SUPABASE_URL}/rest/v1/reservations?id=eq.${encodeURIComponent(rid)}&statut=eq.devis&select=id,cliente_email,cliente_nom,service,prix,notes`, {
+        headers: { 'apikey': process.env.SUPABASE_KEY, 'Authorization': `Bearer ${process.env.SUPABASE_KEY}` }
+      })
+      const row = (await r.json().catch(() => []))[0]
+      if (!r.ok || !row) return res.status(404).json({ error: 'introuvable', message: 'Devis introuvable.' })
+      const prixStr = String(row.prix == null ? '' : row.prix).replace('€', '').trim()
+      if (!prixStr || prixStr.toLowerCase() === 'sur devis' || isNaN(parseFloat(prixStr))) return res.status(400).json({ error: 'non_chiffre', message: "Ce devis n'est pas encore chiffré." })
+      if (!row.cliente_email) return res.status(400).json({ error: 'email', message: "Ce devis n'a pas d'adresse email." })
+      try {
+        const transport = nodemailer.createTransport({ service: 'gmail', auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_PASS } })
+        await transport.sendMail({ from: `"Honey Locks 🍯" <${process.env.GMAIL_USER}>`, to: row.cliente_email, ...mailDevisDepuisRow(row) })
+      } catch (e) {
+        console.error('[admin-devis] renvoi devis erreur:', e.message)
+        return res.status(502).json({ error: 'envoi', message: "Le mail n'a pas pu partir. Vérifie l'adresse et réessaie." })
+      }
+      console.log('[admin-devis] devis renvoyé, id=', rid)
+      return res.status(200).json({ success: true, email: row.cliente_email })
+    }
+    return res.status(400).json({ error: 'action inconnue' })
+  }
 
   if (req.method === 'DELETE') {
     const id = req.query && req.query.id

@@ -2,6 +2,8 @@ const { requireAdmin, isAdmin } = require('./_auth')
 const { esc, dateFr } = require('./_html')
 const { nextSlot, nextFromTimes, blocksNext, daySlots, majorationOf, checkCreneau } = require('./_slots')
 const nodemailer = require('nodemailer')
+const { actionEmail } = require('./_email')
+const { mailConfirmationDepuisRow } = require('./_mails')
 
 function makeTransport() {
   return nodemailer.createTransport({
@@ -18,6 +20,30 @@ module.exports = async (req, res) => {
 
   if (req.method === 'PATCH') {
     if (!requireAdmin(req, res)) return
+    const action = req.body && req.body.action
+
+    // Correction de l'adresse email de la cliente : seule la colonne cliente_email de ce RDV change
+    if (action === 'email') return actionEmail(req, res, 'confirmé')
+
+    // Renvoi du mail de confirmation à l'adresse enregistrée : prix, acompte, majoration et lien d'annulation déjà en base, rien n'est recalculé
+    if (action === 'renvoi') {
+      const rid = req.body.id
+      if (!rid) return res.status(400).json({ error: 'id requis', message: 'Réservation introuvable.' })
+      const sbH = { 'apikey': process.env.SUPABASE_KEY, 'Authorization': `Bearer ${process.env.SUPABASE_KEY}` }
+      const r = await fetch(`${process.env.SUPABASE_URL}/rest/v1/reservations?id=eq.${encodeURIComponent(rid)}&statut=eq.confirm%C3%A9&select=*`, { headers: sbH })
+      const row = (await r.json().catch(() => []))[0]
+      if (!r.ok || !row) return res.status(404).json({ error: 'introuvable', message: 'Réservation introuvable.' })
+      if (!row.cliente_email) return res.status(400).json({ error: 'email', message: "Ce RDV n'a pas d'adresse email." })
+      try {
+        await makeTransport().sendMail({ from: `"Honey Locks 🍯" <${process.env.GMAIL_USER}>`, to: row.cliente_email, ...mailConfirmationDepuisRow(row) })
+      } catch (e) {
+        console.error('[admin-bookings] renvoi confirmation erreur:', e.message)
+        return res.status(502).json({ error: 'envoi', message: "Le mail n'a pas pu partir. Vérifie l'adresse et réessaie." })
+      }
+      console.log('[admin-bookings] confirmation renvoyée, id=', rid)
+      return res.status(200).json({ success: true, email: row.cliente_email })
+    }
+
     const { id, date_rdv, heure_rdv } = req.body
     if (!id || !date_rdv || !heure_rdv) return res.status(400).json({ error: 'id, date_rdv et heure_rdv requis' })
     const sbH = { 'apikey': process.env.SUPABASE_KEY, 'Authorization': `Bearer ${process.env.SUPABASE_KEY}` }
