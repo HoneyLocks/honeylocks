@@ -1,4 +1,4 @@
-const { nextSlot, blocksNext, daySlots, majorationOf } = require('./_slots')
+const { nextSlot, blocksNext, daySlots, majorationOf, ACOMPTE_DEPART, isDepart } = require('./_slots')
 const { isAdmin } = require('./_auth')
 const nodemailer = require('nodemailer')
 
@@ -107,7 +107,8 @@ module.exports = async (req, res) => {
   const baseNum = parseFloat(String(prix_base !== undefined ? prix_base : (prix || '')).replace('€', '').trim()) || 0
   const prixNum = manuelAdmin ? baseNum : baseNum + majoration
   const prixStr = (prix || prix_base !== undefined) ? String(prixNum) : null
-  const acompteNum = parseFloat(acompte) || 0
+  // Départ de locks (twist ou vanilles) : acompte fixé côté serveur (30 €), quelle que soit la valeur envoyée par le navigateur
+  const acompteNum = isDepart(service) ? ACOMPTE_DEPART : (parseFloat(acompte) || 0)
   const resteNum = Math.max(0, prixNum - acompteNum)
   const majRow = majoration > 0 ? `<tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prix</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${baseNum}€</td></tr><tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Majoration créneau</strong></td><td style="padding:8px;border-bottom:1px solid #eee;color:#c9a84c"><strong>+${majoration}€</strong></td></tr>` : ''
 

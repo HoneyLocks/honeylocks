@@ -423,7 +423,7 @@ textarea{resize:vertical;min-height:66px}
   <p class="body">Réserver chez Honey Locks est simple. Pour les tresses et vanilles, tu réserves directement. Pour une reprise ou un démêlage de locks, tu fais une demande de devis (chaque chevelure est différente).</p>
   <div class="proc"><div class="num">01</div><h3>Choisis ta prestation</h3><p>Tresses, vanilles, départ de locks : réservation directe. Reprise ou démêlage : envoie une photo et ton nombre de locks pour ton devis perso.</p></div>
   <div class="proc"><div class="num">02</div><h3>Choisis ton créneau</h3><p>Sélectionne un créneau disponible. Le créneau n'est réservé qu'une fois l'acompte versé.</p></div>
-  <div class="proc"><div class="num">03</div><h3>Verse ton acompte</h3><p>Acompte via PayPal (15€ pour la plupart des coiffures, 20€ pour les départs de locks et retwist). Il est déduit du prix total le jour du rendez-vous.</p></div>
+  <div class="proc"><div class="num">03</div><h3>Verse ton acompte</h3><p>Acompte via PayPal (15€ pour la plupart des coiffures, 20€ pour les retwist et le démêlage, 30€ pour les départs de locks). Il est déduit du prix total le jour du rendez-vous.</p></div>
   <button class="btn" onclick="go('reserve')">Réserver maintenant</button>
 </div>
 
@@ -789,7 +789,7 @@ textarea{resize:vertical;min-height:66px}
 </div>
 
 <script>
-var ACOMPTE_PROMO=15,ACOMPTE_DEVIS=20;
+var ACOMPTE_PROMO=15,ACOMPTE_DEVIS=20,ACOMPTE_DEPART=30; /* départs de locks, twist ou vanilles (nouvelles réservations) */
 var PAYPAL='https://www.paypal.me/loveloveleM'; /* lien PayPal.me de Maïna */
 var S={id:null,name:null,type:null,base:0,size:null,technique:null,opts:[],optTotal:0,price:0,acompte:15,slot:null,slotIso:null,maj:0,clientInsta:null,clientEmail:null,
   inspo:false,fulaniFront:null,fulaniBack:null,sansCoif:false,
@@ -812,7 +812,7 @@ function back1(){goSub('v1',1)}
 function from1(){
   S.size=null;S.technique=null;S.opts=[];S.optTotal=0;S.fulaniFront=null;S.fulaniBack=null;S.inspoPhotos=[];
   if(S.type==='devis'){S.acompte=ACOMPTE_DEVIS;document.querySelector('#vcheck h2').textContent=S.name;goSub('vcheck',2);return}
-  S.acompte=(S.type==='size')?20:ACOMPTE_PROMO;
+  S.acompte=(S.type==='size')?ACOMPTE_DEPART:ACOMPTE_PROMO;
   var isSize=S.type==='size',isVT=S.type==='vanille-taille',isFul=S.type==='fulani';
   var isTLow=S.type==='tresses-low',isTHigh=S.type==='tresses-high',isBarrel=S.type==='barrel';
   var showInspo=isTHigh||(isTLow&&S.inspo);
@@ -1365,6 +1365,7 @@ function loadAdminBookings(){
       var prixNum=parseFloat((row.prix||'0').toString().replace('€','').trim())||0;
       var bkNotes={};try{bkNotes=JSON.parse(row.notes||'{}')||{};}catch(e){}
       var ac=parseFloat(bkNotes.acompte);
+      /* Repli pour les anciens RDV sans acompte enregistré uniquement (tarifs d'avant) : les nouvelles réservations ont toujours notes.acompte. */
       if(!(ac>0))ac=row.service&&(row.service.includes('Retwist')||row.service.includes('Démêl')||row.service.includes('Départ'))?20:15;
       list.push({id:row.id,service:formatService(row.service),slot:_slotLabel(row.date_rdv,row.heure_rdv),slotIso:row.date_rdv||null,heureIso:row.heure_rdv||'',price:prixNum,acompte:ac,status:'confirmed',insta:row.cliente_nom||'',email:row.cliente_email||'',nbLocks:row.nb_locks||'',maj:parseFloat(bkNotes.majoration)>0?parseFloat(bkNotes.majoration):0,acomptePaye:row.acompte_paye||false,curPhotos:Array.isArray(bkNotes.curPhotos)?bkNotes.curPhotos:[],inspoPhotos:Array.isArray(bkNotes.inspoPhotos)?bkNotes.inspoPhotos:[]});
     });

@@ -9,6 +9,11 @@ const toMin = t => {
 // Prestations longues qui bloquent aussi le créneau suivant : départs de locks et vanilles
 const blocksNext = service => /^(Départ de locks|Vanilles)/.test((service || '').trim())
 
+// Acompte (€) des départs de locks, twist ou vanilles, toutes longueurs (nouvelles réservations ;
+// les anciens RDV gardent celui enregistré dans notes.acompte)
+const ACOMPTE_DEPART = 30
+const isDepart = service => /^Départ de locks/.test((service || '').trim())
+
 // Créneau qui suit `heure` dans la liste `times`, ou null si c'est le dernier de la journée
 function nextFromTimes(times, heure) {
   const cur = toMin(heure)
@@ -47,4 +52,4 @@ async function nextSlot(date, heure, slots) {
   return nextFromTimes(slots ? slots.map(s => s.time) : DEFAULT_TIMES, heure)
 }
 
-module.exports = { nextSlot, nextFromTimes, blocksNext, daySlots, majorationOf, toMin, DEFAULT_TIMES }
+module.exports = { ACOMPTE_DEPART, isDepart, nextSlot, nextFromTimes, blocksNext, daySlots, majorationOf, toMin, DEFAULT_TIMES }
