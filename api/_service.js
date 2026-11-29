@@ -1,3 +1,5 @@
+const { esc } = require('./_html')
+
 // Libellé des prestations (fichier préfixé "_" : non exposé comme fonction par Vercel)
 // formatService est la copie conforme de celle d'index.html : garder les deux identiques.
 
@@ -60,18 +62,19 @@ function buildServiceRows(service, baseService, baseSize, optsData) {
   const tdBase = 'padding:8px;border-bottom:1px solid #eee'
   let html = `<tr>
     <td style="${tdBase};vertical-align:top"><strong>Prestation</strong></td>
-    <td style="${tdBase}">${baseName}</td>
+    <td style="${tdBase}">${esc(baseName)}</td>
   </tr>`
 
   opts.forEach((o, i) => {
     const isLast = i === opts.length - 1
     const pad = isLast ? '4px 8px 10px' : '2px 8px'
     const border = isLast ? '1px solid #eee' : 'none'
-    const priceTag = o.price > 0 ? `+${o.price}€` : o.price < 0 ? `${o.price}€` : '+0€'
+    const pr = parseFloat(o.price) || 0
+    const priceTag = pr > 0 ? `+${pr}€` : pr < 0 ? `${pr}€` : '+0€'
     html += `<tr>
       <td style="padding:${pad};border-bottom:${border}"></td>
       <td style="padding:${pad};border-bottom:${border};color:#555;font-size:13px">
-        <span style="color:#c9a84c;font-weight:600">${priceTag}</span> ${o.name}
+        <span style="color:#c9a84c;font-weight:600">${priceTag}</span> ${esc(o.name)}
       </td>
     </tr>`
   })

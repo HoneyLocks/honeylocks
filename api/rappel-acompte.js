@@ -1,6 +1,7 @@
 const { requireAdmin, isAdmin } = require('./_auth')
 const nodemailer = require('nodemailer')
 const { formatService } = require('./_service')
+const { esc } = require('./_html')
 
 function makeTransport() {
   return nodemailer.createTransport({
@@ -20,6 +21,7 @@ module.exports = async (req, res) => {
 
   const { nom, email, slot, acompte } = req.body
   const service = formatService(req.body.service)
+  const montant = parseFloat(acompte) > 0 ? parseFloat(acompte) : 5
   if (!email) return res.status(400).json({ error: 'email requis' })
 
   try {
@@ -30,13 +32,13 @@ module.exports = async (req, res) => {
       html: `
         <div style="font-family:sans-serif;max-width:500px;margin:0 auto;color:#222">
           <h2 style="color:#c9a84c">Honey Locks 🍯</h2>
-          <p>Bonjour <strong>${nom || 'Chère cliente'}</strong>,</p>
-          <p>Ton créneau <strong>${slot || ''}</strong> pour <strong>${service || ''}</strong> est bien enregistré, mais <strong>ton acompte de ${acompte || '5'}€ n'a pas encore été reçu</strong>.</p>
+          <p>Bonjour <strong>${esc(nom || 'Chère cliente')}</strong>,</p>
+          <p>Ton créneau <strong>${esc(slot || '')}</strong> pour <strong>${esc(service || '')}</strong> est bien enregistré, mais <strong>ton acompte de ${montant}€ n'a pas encore été reçu</strong>.</p>
           <div style="background:#fff8e1;border-left:4px solid #c9a84c;padding:14px 16px;border-radius:0 8px 8px 0;margin:20px 0">
             ⚠️ <strong>Sans paiement dans les 24h, ton créneau sera annulé et remis à disposition.</strong>
           </div>
           <p>Pour régler ton acompte maintenant :</p>
-          <a href="https://www.paypal.me/loveloveleM/${acompte || '5'}" style="display:inline-block;background:#c9a84c;color:#161616;padding:13px 28px;border-radius:99px;text-decoration:none;font-weight:700;font-size:15px;margin:8px 0">Payer ${acompte || '5'}€ sur PayPal →</a>
+          <a href="https://www.paypal.me/loveloveleM/${montant}" style="display:inline-block;background:#c9a84c;color:#161616;padding:13px 28px;border-radius:99px;text-decoration:none;font-weight:700;font-size:15px;margin:8px 0">Payer ${montant}€ sur PayPal →</a>
           <p style="margin-top:18px;font-size:13px;color:#666">💬 Pense à indiquer ton nom Instagram et la date du créneau en description du paiement PayPal.</p>
           <p style="font-size:13px;color:#666">En cas de question, réponds simplement à ce mail.</p>
           <hr style="border:none;border-top:1px solid #eee;margin:20px 0">

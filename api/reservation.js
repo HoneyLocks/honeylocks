@@ -1,5 +1,6 @@
 const { nextSlot, blocksNext, daySlots, majorationOf, ACOMPTE_DEPART, isDepart } = require('./_slots')
 const { isAdmin } = require('./_auth')
+const { esc, safePhotoUrl, icsText } = require('./_html')
 const nodemailer = require('nodemailer')
 const { buildServiceRows } = require('./_service')
 
@@ -19,7 +20,7 @@ function makeTransport() {
 
 // Construit une date iCal (YYYYMMDDTHHMMSS) à partir de "2026-06-08" + "10:30"
 function icsDate(dateStr, timeStr) {
-  if (!dateStr || !timeStr) return null
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '') || !/^\d{2}:\d{2}$/.test(timeStr || '')) return null
   const d = dateStr.replace(/-/g, '')           // "20260608"
   const t = timeStr.replace(':', '') + '00'      // "103000"
   return d + 'T' + t
@@ -109,7 +110,7 @@ module.exports = async (req, res) => {
       statut: 'confirmé',
       acompte_paye: false,
       token_annulation: token,
-      notes: JSON.stringify({ baseService: baseService || null, baseSize: baseSize || null, opts: optsData || [], acompte: acompteNum, curPhotos: Array.isArray(curPhotos) ? curPhotos : [], inspoPhotos: Array.isArray(inspoPhotos) ? inspoPhotos : [], bloque_suivant: bloqueSuivant, majoration })
+      notes: JSON.stringify({ baseService: baseService || null, baseSize: baseSize || null, opts: optsData || [], acompte: acompteNum, curPhotos: (Array.isArray(curPhotos) ? curPhotos : []).map(safePhotoUrl).filter(Boolean), inspoPhotos: (Array.isArray(inspoPhotos) ? inspoPhotos : []).map(safePhotoUrl).filter(Boolean), bloque_suivant: bloqueSuivant, majoration })
     })
   })
   const sbData = await sbRes.json()
@@ -130,8 +131,8 @@ module.exports = async (req, res) => {
   const clientLabel = nom ? '@' + nom : (email || 'Cliente')
   const icsContent = dtstart ? buildIcs({
     uid,
-    summary: (service || 'RDV') + ' — ' + clientLabel,
-    description: 'Cliente : ' + clientLabel + '\\nEmail : ' + (email || '—') + (majoration > 0 ? '\\nMajoration créneau : +' + majoration + '€' : '') + '\\nPrix : ' + prixNum + '€\\nAcompte : ' + acompteNum + '€',
+    summary: icsText((service || 'RDV') + ' — ' + clientLabel),
+    description: 'Cliente : ' + icsText(clientLabel) + '\\nEmail : ' + icsText(email || '—') + (majoration > 0 ? '\\nMajoration créneau : +' + majoration + '€' : '') + '\\nPrix : ' + prixNum + '€\\nAcompte : ' + acompteNum + '€',
     dtstart,
     dtend,
   }) : null
@@ -144,11 +145,11 @@ module.exports = async (req, res) => {
       <div style="font-family:sans-serif;max-width:500px;margin:0 auto;color:#222">
         <h2 style="color:#c9a84c">Nouvelle réservation 🍯</h2>
         <table style="width:100%;border-collapse:collapse">
-          <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Instagram</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${nom || '—'}</td></tr>
-          <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Email</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${email}</td></tr>
+          <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Instagram</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(nom || '—')}</td></tr>
+          <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Email</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(email)}</td></tr>
           ${buildServiceRows(service, baseService, baseSize, optsData)}
-          <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Date</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${date_rdv || '—'}</td></tr>
-          <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Heure</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${heure_rdv || '—'}</td></tr>
+          <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Date</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(date_rdv || '—')}</td></tr>
+          <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Heure</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(heure_rdv || '—')}</td></tr>
           ${majRow}
           <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prix total</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${prixNum}€</td></tr>
           <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Acompte</strong></td><td style="padding:8px;border-bottom:1px solid #eee">−${acompteNum}€</td></tr>
@@ -186,12 +187,12 @@ module.exports = async (req, res) => {
             <p style="margin:0;font-weight:700;color:#7a3f00;font-size:14px">⚠️ IMPORTANT : La réception de ce mail ne confirme pas le paiement de votre acompte. Votre rendez-vous ne sera confirmé qu'après réception de l'acompte sur PayPal. Si vous n'avez pas encore payé, merci de le faire dès maintenant.</p>
           </div>
           <h2 style="color:#c9a84c">Honey Locks 🍯</h2>
-          <p>Bonjour ${prenom || nom},</p>
+          <p>Bonjour ${esc(prenom || nom)},</p>
           <p>Ton rendez-vous est confirmé !</p>
           <table style="width:100%;border-collapse:collapse">
             ${buildServiceRows(service, baseService, baseSize, optsData)}
-            <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Date</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${date_rdv}</td></tr>
-            <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Heure</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${heure_rdv}</td></tr>
+            <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Date</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(date_rdv)}</td></tr>
+            <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Heure</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(heure_rdv)}</td></tr>
             ${majRow}
             <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prix total</strong></td><td style="padding:8px;border-bottom:1px solid #eee;color:#c9a84c"><strong>${prixNum}€</strong></td></tr>
             <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Acompte payé</strong></td><td style="padding:8px;border-bottom:1px solid #eee">−${acompteNum}€</td></tr>
@@ -231,12 +232,12 @@ module.exports = async (req, res) => {
         html: `
           <div style="font-family:sans-serif;max-width:500px;margin:0 auto;color:#222">
             <h2 style="color:#c9a84c">Honey Locks 🍯</h2>
-            <p>Bonjour ${prenom || nom},</p>
+            <p>Bonjour ${esc(prenom || nom)},</p>
             <p>Rappel : tu as rendez-vous <strong>demain</strong> !</p>
             <table style="width:100%;border-collapse:collapse">
               ${buildServiceRows(service, baseService, baseSize, optsData)}
-              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Date</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${date_rdv || '—'}</td></tr>
-              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Heure</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${heure_rdv || '—'}</td></tr>
+              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Date</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(date_rdv || '—')}</td></tr>
+              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Heure</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(heure_rdv || '—')}</td></tr>
               ${majRow}
               <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prix total</strong></td><td style="padding:8px;border-bottom:1px solid #eee;color:#c9a84c"><strong>${prixNum}€</strong></td></tr>
               <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Acompte payé</strong></td><td style="padding:8px;border-bottom:1px solid #eee">−${acompteNum}€</td></tr>

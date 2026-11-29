@@ -1,5 +1,7 @@
 const nodemailer = require('nodemailer')
 const { buildServiceRows } = require('./_service')
+const { requireCron } = require('./_auth')
+const { esc } = require('./_html')
 
 function makeTransport() {
   return nodemailer.createTransport({
@@ -25,6 +27,8 @@ const CONSIGNES = `
 
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
+  // Envoie des mails aux clientes : réservé au cron (secret CRON_SECRET), sinon 401 sans rien envoyer
+  if (!requireCron(req, res)) return
 
   const demain = new Date()
   demain.setDate(demain.getDate() + 1)
@@ -70,12 +74,12 @@ module.exports = async (req, res) => {
         html: `
           <div style="font-family:sans-serif;max-width:500px;margin:0 auto;color:#222">
             <h2 style="color:#c9a84c">Honey Locks 🍯</h2>
-            <p>Bonjour ${rdv.cliente_nom || 'Chère cliente'},</p>
+            <p>Bonjour ${esc(rdv.cliente_nom || 'Chère cliente')},</p>
             <p>Rappel : tu as rendez-vous <strong>demain</strong> !</p>
             <table style="width:100%;border-collapse:collapse">
               ${buildServiceRows(rdv.service || '—', rdvBaseService, rdvBaseSize, rdvOpts)}
-              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Date</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${rdv.date_rdv || '—'}</td></tr>
-              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Heure</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${rdv.heure_rdv || '—'}</td></tr>
+              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Date</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(rdv.date_rdv || '—')}</td></tr>
+              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Heure</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(rdv.heure_rdv || '—')}</td></tr>
               ${rdvMaj ? `<tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prix</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${rdvPrix - rdvMaj}€</td></tr><tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Majoration créneau</strong></td><td style="padding:8px;border-bottom:1px solid #eee;color:#c9a84c"><strong>+${rdvMaj}€</strong></td></tr>` : ''}
               <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prix total</strong></td><td style="padding:8px;border-bottom:1px solid #eee;color:#c9a84c"><strong>${rdvPrix}€</strong></td></tr>
               <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Acompte payé</strong></td><td style="padding:8px;border-bottom:1px solid #eee">−${rdvAcompte}€</td></tr>

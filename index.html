@@ -1044,7 +1044,7 @@ function loginExisting(){
         S.quotedName=data.name||em.split('@')[0];
         S.name=data.service||null;
         var _bp=data.price;
-        res.innerHTML='<div class="note" style="margin-top:0"><strong>Bonjour '+S.quotedName+' 🍯</strong><br>Ton devis validé Retwist + Coiffure protectrice au choix : <strong style="color:var(--honey-light)">'+_bp+'€</strong>.</div>'
+        res.innerHTML='<div class="note" style="margin-top:0"><strong>Bonjour '+escHtml(S.quotedName)+' 🍯</strong><br>Ton devis validé Retwist + Coiffure protectrice au choix : <strong style="color:var(--honey-light)">'+_bp+'€</strong>.</div>'
           +'<label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin:14px 0 4px">'
           +'<input type="checkbox" id="e-meches" style="margin-top:3px;accent-color:var(--honey);width:16px;height:16px;flex-shrink:0">'
           +'<span style="font-size:14px;color:var(--dim)">Vanilles + mèches bouclées <span style="color:var(--honey)">(+20€, mèches non comprises)</span></span>'
@@ -1223,7 +1223,7 @@ function _buildRecap(){
   S.opts.forEach(function(o){h+='<div class="rrow"><span>+ '+o.name+'</span><span class="v">'+(o.price>=0?'+':'')+o.price+'€</span></div>'});
   if(S.sansCoif)h+='<div class="rrow"><span>Sans coiffure protectrice</span><span class="v">−5€</span></div>';
   h+='<div class="rrow"><span>Créneau</span><span class="v">'+S.slot+'</span></div>';
-  if(S.clientInsta)h+='<div class="rrow"><span>Instagram</span><span class="v">@'+S.clientInsta+'</span></div>';
+  if(S.clientInsta)h+='<div class="rrow"><span>Instagram</span><span class="v">@'+escHtml(S.clientInsta)+'</span></div>';
   var _maj=S.maj||0,_tot=S.price+_maj;
   if(_maj){h+='<div class="rrow"><span>Prix</span><span class="v">'+S.price+'€</span></div>';h+='<div class="rrow"><span>Majoration créneau</span><span class="v">+'+_maj+'€</span></div>';}
   h+='<div class="rrow"><span>Prix total</span><span class="v">'+_tot+'€</span></div>';
@@ -1386,17 +1386,18 @@ function refreshAdmin(){
   var devisSearch=S.devisSearchActive;
   var devisList=devisSearch?S.devisSearchResults:S.reqs;
   devisList.slice().sort(function(a,b){var ap=a.status==='pending'?0:1,bp=b.status==='pending'?0:1;if(ap!==bp)return ap-bp;return(a.name||'').localeCompare(b.name||'','fr',{sensitivity:'base'});}).forEach(function(r){
-    h+='<div class="req '+r.status+'"><div class="rqh"><span class="rqn">@'+r.name+'</span><span class="rqs '+r.status+'">'+(r.status==='pending'?'À traiter':'Devis envoyé')+'</span></div>';
-    h+='<div class="rqd">🔢 '+r.count+' locks</div>';
-    if(r.email)h+='<div class="rqd">✉️ '+r.email+'</div>';
-    if(r.photos&&r.photos.length){h+='<div class="rqd">🖼 '+r.photos.length+' photo(s)</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px">';r.photos.forEach(function(src){h+='<img src="'+src+'" style="width:340px;height:340px;object-fit:cover;border-radius:10px;border:1px solid var(--border)">';});h+='</div>';}
-    else if(r.photoCount){h+='<div class="rqd"><button class="btn ghost" style="padding:6px 12px;font-size:12px" onclick="loadDevisPhotos(\''+r.id+'\')">🖼 Voir '+r.photoCount+' photo(s)</button></div>';}
-    if(r.notes)h+='<div class="rqd">📝 '+r.notes+'</div>';
+    h+='<div class="req '+r.status+'"><div class="rqh"><span class="rqn">@'+escHtml(r.name)+'</span><span class="rqs '+r.status+'">'+(r.status==='pending'?'À traiter':'Devis envoyé')+'</span></div>';
+    h+='<div class="rqd">🔢 '+escHtml(r.count)+' locks</div>';
+    if(r.email)h+='<div class="rqd">✉️ '+escHtml(r.email)+'</div>';
+    var _rp=(r.photos||[]).map(_safeImg).filter(Boolean);
+    if(_rp.length){h+='<div class="rqd">🖼 '+_rp.length+' photo(s)</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px">';_rp.forEach(function(src){h+='<img src="'+src+'" style="width:340px;height:340px;object-fit:cover;border-radius:10px;border:1px solid var(--border)">';});h+='</div>';}
+    else if(r.photoCount){h+='<div class="rqd"><button class="btn ghost" style="padding:6px 12px;font-size:12px" onclick="loadDevisPhotos(\''+_idAttr(r.id)+'\')">🖼 Voir '+(parseInt(r.photoCount,10)||0)+' photo(s)</button></div>';}
+    if(r.notes)h+='<div class="rqd">📝 '+escHtml(r.notes)+'</div>';
     if(r.avecMeches)h+='<div class="rqd">💜 Vanilles + mèches bouclées (+20€, mèches non comprises)</div>';
     if(r.sansCoif)h+='<div class="rqd">✂️ Sans coiffure (-5€)</div>';
-    if(r.status==='pending')h+='<div class="qin"><input type="number" id="q-'+r.id+'" placeholder="Prix €" inputmode="numeric"><button onclick="sendQuote('+r.id+')">Envoyer</button></div>';
-    else h+='<div class="rqd" style="color:var(--success)">✓ Devis : '+r.price+'€ — peut réserver librement</div>';
-    h+='<div class="bk-actions" style="margin-top:8px"><button class="bk-del" onclick="deleteDevis(\''+r.id+'\')">🗑 Supprimer</button></div>';
+    if(r.status==='pending')h+='<div class="qin"><input type="number" id="q-'+_idAttr(r.id)+'" placeholder="Prix €" inputmode="numeric"><button onclick="sendQuote('+_idAttr(r.id)+')">Envoyer</button></div>';
+    else h+='<div class="rqd" style="color:var(--success)">✓ Devis : '+escHtml(r.price)+'€ — peut réserver librement</div>';
+    h+='<div class="bk-actions" style="margin-top:8px"><button class="bk-del" onclick="deleteDevis(\''+_idAttr(r.id)+'\')">🗑 Supprimer</button></div>';
     h+='</div>';
   });
   if(!devisSearch&&S.quotedOffset<S.quotedTotal){h+='<button class="btn ghost" style="width:100%;margin-top:4px" onclick="loadMoreDevis()">Charger plus de devis ('+S.quotedOffset+'/'+S.quotedTotal+')</button>';}
@@ -1408,22 +1409,22 @@ function refreshAdmin(){
     var bkReste=Math.max(0,bk.price-bk.acompte);
     var bkMeta=bk.slot+' · '+(bk.maj?(bk.price-bk.maj)+'€ + majoration '+bk.maj+'€ = ':'')+bk.price+'€ total · acompte '+bk.acompte+'€ · reste '+bkReste+'€';
     var bkExtra='';
-    if(bk.insta)bkExtra+='<div class="rqd">📸 @'+bk.insta+'</div>';
-    if(bk.email)bkExtra+='<div class="rqd">✉️ '+bk.email+'</div>';
+    if(bk.insta)bkExtra+='<div class="rqd">📸 @'+escHtml(bk.insta)+'</div>';
+    if(bk.email)bkExtra+='<div class="rqd">✉️ '+escHtml(bk.email)+'</div>';
     var _reqBk=S.reqs.filter(function(x){return x.email&&bk.email&&x.email.toLowerCase()===bk.email.toLowerCase();})[0];
     var _bkCnt=bk.nbLocks||(_reqBk&&_reqBk.count&&_reqBk.count!=='?'?_reqBk.count:'');
-    bkExtra+='<div class="rqd">🔢 '+(_bkCnt?_bkCnt+' locks':'Nombre de locks : non renseigné')+'</div>';
-    if(bk.curPhotos&&bk.curPhotos.length){bkExtra+='<div class="rqd">🔒 Photos locks ('+bk.curPhotos.length+')</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px">'+bk.curPhotos.map(function(src){return'<img src="'+src+'" style="width:120px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">';}).join('')+'</div>';}
-    if(bk.inspoPhotos&&bk.inspoPhotos.length){bkExtra+='<div class="rqd">💫 Photos inspiration ('+bk.inspoPhotos.length+')</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px">'+bk.inspoPhotos.map(function(src){return'<img src="'+src+'" style="width:120px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">';}).join('')+'</div>';}
-    b+='<div class="bk"><h4>'+bk.service+'</h4><div class="meta">'+bkMeta+'</div>'+bkExtra+'<div class="bk-actions"><button class="bk-ok'+(bk.acomptePaye?' paid':'')+'" onclick="markAcompte(\''+bk.id+'\','+(!bk.acomptePaye)+')">'+(bk.acomptePaye?'✅ Acompte reçu':'⏳ Acompte reçu')+'</button>';
-    if(bk.email)b+='<button class="bk-rappel" onclick="sendRappel('+bk.id+')">💸 Rappel acompte</button>';
-    b+='<button class="bk-resched" onclick="openReschedule(\''+bk.id+'\')">📅 Décaler</button>';
-    b+='<button class="bk-del" onclick="delBk('+bk.id+')">🗑 Annuler RDV</button></div>';
+    bkExtra+='<div class="rqd">🔢 '+(_bkCnt?escHtml(_bkCnt)+' locks':'Nombre de locks : non renseigné')+'</div>';
+    if(bk.curPhotos&&bk.curPhotos.length){bkExtra+='<div class="rqd">🔒 Photos locks ('+bk.curPhotos.length+')</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px">'+bk.curPhotos.map(_safeImg).filter(Boolean).map(function(src){return'<img src="'+src+'" style="width:120px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">';}).join('')+'</div>';}
+    if(bk.inspoPhotos&&bk.inspoPhotos.length){bkExtra+='<div class="rqd">💫 Photos inspiration ('+bk.inspoPhotos.length+')</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px">'+bk.inspoPhotos.map(_safeImg).filter(Boolean).map(function(src){return'<img src="'+src+'" style="width:120px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">';}).join('')+'</div>';}
+    b+='<div class="bk"><h4>'+escHtml(bk.service)+'</h4><div class="meta">'+escHtml(bkMeta)+'</div>'+bkExtra+'<div class="bk-actions"><button class="bk-ok'+(bk.acomptePaye?' paid':'')+'" onclick="markAcompte(\''+_idAttr(bk.id)+'\','+(!bk.acomptePaye)+')">'+(bk.acomptePaye?'✅ Acompte reçu':'⏳ Acompte reçu')+'</button>';
+    if(bk.email)b+='<button class="bk-rappel" onclick="sendRappel('+_idAttr(bk.id)+')">💸 Rappel acompte</button>';
+    b+='<button class="bk-resched" onclick="openReschedule(\''+_idAttr(bk.id)+'\')">📅 Décaler</button>';
+    b+='<button class="bk-del" onclick="delBk('+_idAttr(bk.id)+')">🗑 Annuler RDV</button></div>';
     if(String(S.reschedulingId)===String(bk.id)){
       b+='<div class="qin" style="flex-wrap:wrap;margin-top:10px">'
-        +'<input type="date" id="resched-date-'+bk.id+'" value="'+(bk.slotIso||'')+'">'
-        +'<input type="time" id="resched-heure-'+bk.id+'" value="'+(bk.heureIso||'')+'">'
-        +'<button onclick="submitReschedule(\''+bk.id+'\')">Valider</button>'
+        +'<input type="date" id="resched-date-'+_idAttr(bk.id)+'" value="'+escHtml(bk.slotIso||'')+'">'
+        +'<input type="time" id="resched-heure-'+_idAttr(bk.id)+'" value="'+escHtml(bk.heureIso||'')+'">'
+        +'<button onclick="submitReschedule(\''+_idAttr(bk.id)+'\')">Valider</button>'
         +'<button class="btn ghost" style="padding:0 16px" onclick="cancelReschedule()">Annuler</button>'
         +'</div>';
     }
@@ -1434,7 +1435,13 @@ function refreshAdmin(){
   renderSlotsAdmin();
   renderCalAdmin();
 }
-function escHtml(s){return (s||'').toString().replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function escHtml(s){return (s==null?'':s).toString().replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+/* Photos : seulement le bucket Supabase public "photo-devis" ou du JPEG base64 (anciens devis / photos du site). Sinon ignorée. */
+function _safeImg(src){src=(src||'').toString();return(/^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/photo-devis\/[A-Za-z0-9._\/-]+$/.test(src)||/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(src))?src:'';}
+/* Identifiant inséré dans un onclick / id HTML : lettres, chiffres et tirets uniquement */
+function _idAttr(x){return (x==null?'':x).toString().replace(/[^A-Za-z0-9-]/g,'');}
+/* Couleur d'un événement perso : uniquement #rgb / #rrggbb */
+function _safeColor(c){return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(c||'')?c:'#5BA873';}
 function togglePersoForm(){
   var f=document.getElementById('perso-form');
   var open=f.style.display==='block';
@@ -1501,11 +1508,11 @@ function renderCalAdmin(){
         if(item.kind==='bk'){
           var bk=item.data;
           var _calReq=S.reqs.filter(function(x){return x.email&&bk.email&&x.email.toLowerCase()===bk.email.toLowerCase();})[0];
-          h+='<div class="cal-bk"><span class="cal-time">'+item.time+'</span><span class="cal-svc">'+bk.service+'</span>'+(bk.insta?'<span class="cal-who">@'+bk.insta+'</span>':'')+(function(){var c=bk.nbLocks||(_calReq&&_calReq.count&&_calReq.count!=='?'?_calReq.count:'');return '<span class="cal-who">🔢 '+(c?c+' locks':'locks ?')+'</span>';})()+(bk.price?'<span class="cal-who">'+bk.price+'€'+(bk.maj?' · majoré +'+bk.maj+'€':'')+'</span>':'')+'</div>';
+          h+='<div class="cal-bk"><span class="cal-time">'+escHtml(item.time)+'</span><span class="cal-svc">'+escHtml(bk.service)+'</span>'+(bk.insta?'<span class="cal-who">@'+escHtml(bk.insta)+'</span>':'')+(function(){var c=bk.nbLocks||(_calReq&&_calReq.count&&_calReq.count!=='?'?_calReq.count:'');return '<span class="cal-who">🔢 '+(c?escHtml(c)+' locks':'locks ?')+'</span>';})()+(bk.price?'<span class="cal-who">'+escHtml(bk.price)+'€'+(bk.maj?' · majoré +'+escHtml(bk.maj)+'€':'')+'</span>':'')+'</div>';
         } else {
           var pe=item.data;
-          var col=pe.couleur||'#5BA873';
-          h+='<div class="cal-bk perso" style="--_pc-bg:'+col+'22;--_pc-border:'+col+'55;--_pc-dot:'+col+'"><span class="cal-perso-dot"></span>'+(item.time?'<span class="cal-time">'+escHtml(item.time)+'</span>':'')+'<span class="cal-svc">'+escHtml(pe.titre)+'</span><span class="cal-perso-del" onclick="deletePersoEvent(\''+pe.id+'\')">🗑</span></div>';
+          var col=_safeColor(pe.couleur);
+          h+='<div class="cal-bk perso" style="--_pc-bg:'+col+'22;--_pc-border:'+col+'55;--_pc-dot:'+col+'"><span class="cal-perso-dot"></span>'+(item.time?'<span class="cal-time">'+escHtml(item.time)+'</span>':'')+'<span class="cal-svc">'+escHtml(pe.titre)+'</span><span class="cal-perso-del" onclick="deletePersoEvent(\''+_idAttr(pe.id)+'\')">🗑</span></div>';
         }
       });
     } else {
@@ -1729,7 +1736,7 @@ function searchCrdvDevis(){
     fetch('/api/admin-devis?search='+encodeURIComponent(q)).then(function(r){return r.json();}).then(function(data){
       S.crdvResults=(data.results||[]).map(parseDevisRow).filter(function(r){return r.status==='quoted';}).slice(0,8);
       el.innerHTML=S.crdvResults.length?S.crdvResults.map(function(r){
-        return '<div class="crdv-result" onclick="selectCrdvDevis(\''+r.id+'\')">@'+r.name+' · '+(r.email||'—')+' · '+(r.notes||'Devis')+' · '+r.price+'€</div>';
+        return '<div class="crdv-result" onclick="selectCrdvDevis(\''+_idAttr(r.id)+'\')">@'+escHtml(r.name)+' · '+escHtml(r.email||'—')+' · '+escHtml(r.notes||'Devis')+' · '+escHtml(r.price)+'€</div>';
       }).join(''):'<div class="empty" style="padding:8px">Aucun devis validé trouvé.</div>';
     }).catch(function(){});
   },300);

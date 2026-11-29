@@ -1,4 +1,5 @@
 const { requireAdmin, isAdmin } = require('./_auth')
+const { esc } = require('./_html')
 const nodemailer = require('nodemailer')
 
 function makeTransport() {
@@ -76,8 +77,8 @@ module.exports = async (req, res) => {
           html: `
             <div style="font-family:sans-serif;max-width:500px;margin:0 auto;color:#222">
               <h2 style="color:#c9a84c">Honey Locks 🍯</h2>
-              <p>Bonjour <strong>${rdv.cliente_nom || 'Chère cliente'}</strong>,</p>
-              <p>Ton rendez-vous${slotLabel ? ' du <strong>' + slotLabel + '</strong>' : ''}${rdv.service ? ' pour <strong>' + rdv.service + '</strong>' : ''} a bien été annulé.</p>
+              <p>Bonjour <strong>${esc(rdv.cliente_nom || 'Chère cliente')}</strong>,</p>
+              <p>Ton rendez-vous${slotLabel ? ' du <strong>' + esc(slotLabel) + '</strong>' : ''}${rdv.service ? ' pour <strong>' + esc(rdv.service) + '</strong>' : ''} a bien été annulé.</p>
               <p>⚠️ L'acompte versé est <strong>non remboursable</strong>.</p>
               <p>Pour reprendre rendez-vous :</p>
               <a href="https://honeylocks.fr" style="display:inline-block;background:#c9a84c;color:#161616;padding:13px 28px;border-radius:99px;text-decoration:none;font-weight:700;font-size:15px;margin:8px 0">Réserver sur Honey Locks →</a>
@@ -99,10 +100,10 @@ module.exports = async (req, res) => {
             <h2 style="color:#c9a84c">Annulation de rendez-vous 🚫</h2>
             <p>Une cliente a annulé son RDV via le lien email.</p>
             <table style="width:100%;border-collapse:collapse">
-              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Cliente</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${rdv.cliente_nom || '—'}</td></tr>
-              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Email</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${rdv.cliente_email || '—'}</td></tr>
-              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prestation</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${rdv.service || '—'}</td></tr>
-              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Date</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${slotLabel || '—'}</td></tr>
+              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Cliente</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(rdv.cliente_nom || '—')}</td></tr>
+              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Email</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(rdv.cliente_email || '—')}</td></tr>
+              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prestation</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(rdv.service || '—')}</td></tr>
+              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Date</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(slotLabel || '—')}</td></tr>
             </table>
             <p style="color:#999;font-size:12px;margin-top:16px">Honey Locks · Lyon · Disponible 7j/7</p>
           </div>
@@ -149,8 +150,8 @@ module.exports = async (req, res) => {
       html: `
         <div style="font-family:sans-serif;max-width:500px;margin:0 auto;color:#222">
           <h2 style="color:#c9a84c">Honey Locks 🍯</h2>
-          <p>Bonjour <strong>${nom || 'Chère cliente'}</strong>,</p>
-          <p>Ton rendez-vous <strong>${slot ? 'du ' + slot : ''}</strong>${service ? ' pour <strong>' + service + '</strong>' : ''} a été annulé.</p>
+          <p>Bonjour <strong>${esc(nom || 'Chère cliente')}</strong>,</p>
+          <p>Ton rendez-vous <strong>${slot ? 'du ' + esc(slot) : ''}</strong>${service ? ' pour <strong>' + esc(service) + '</strong>' : ''} a été annulé.</p>
           <p>Si tu souhaites reprendre rendez-vous, c'est par ici :</p>
           <a href="https://honeylocks.fr" style="display:inline-block;background:#c9a84c;color:#161616;padding:13px 28px;border-radius:99px;text-decoration:none;font-weight:700;font-size:15px;margin:8px 0">Réserver sur Honey Locks →</a>
           <p style="color:#999;font-size:12px;margin-top:16px">Honey Locks · Lyon · Disponible 7j/7</p>

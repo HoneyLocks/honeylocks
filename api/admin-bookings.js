@@ -1,4 +1,5 @@
 const { requireAdmin, isAdmin } = require('./_auth')
+const { esc } = require('./_html')
 const { nextSlot, nextFromTimes, blocksNext } = require('./_slots')
 const nodemailer = require('nodemailer')
 
@@ -58,8 +59,8 @@ module.exports = async (req, res) => {
         html: `
           <div style="font-family:sans-serif;max-width:500px;margin:0 auto">
             <h2 style="color:#c9a84c">Honey Locks 🍯</h2>
-            <p>Bonjour ${row.cliente_nom || 'Cliente'},</p>
-            <p>Ton rendez-vous a été modifié. Nouveau créneau : <strong>${date_rdv}</strong> à <strong>${heure_rdv}</strong> 🍯</p>
+            <p>Bonjour ${esc(row.cliente_nom || 'Cliente')},</p>
+            <p>Ton rendez-vous a été modifié. Nouveau créneau : <strong>${esc(date_rdv)}</strong> à <strong>${esc(heure_rdv)}</strong> 🍯</p>
             <p style="color:#999;font-size:12px;margin-top:16px">Honey Locks · Lyon · Disponible 7j/7</p>
           </div>
         `

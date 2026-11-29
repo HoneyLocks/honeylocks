@@ -1,4 +1,5 @@
 const { requireAdmin, isAdmin } = require('./_auth')
+const { esc, safePhotoUrl } = require('./_html')
 const nodemailer = require('nodemailer')
 
 function makeTransport() {
@@ -18,6 +19,8 @@ async function uploadPhotoToStorage(base64, index) {
   const match = base64.match(/^data:([^;]+);base64,(.+)$/)
   if (!match) return base64
   const mimeType = match[1]
+  // Le site n'envoie que du JPEG compressé : tout autre type (html, svg…) est refusé
+  if (mimeType !== 'image/jpeg') return ''
   const ext = mimeType.split('/')[1] || 'jpg'
   const buf = Buffer.from(match[2], 'base64')
   const filename = `devis-${Date.now()}-${index}.${ext}`
@@ -86,6 +89,8 @@ module.exports = async (req, res) => {
     uploadedPhotos = await Promise.all(
       (Array.isArray(photos) ? photos : []).map((p, i) => uploadPhotoToStorage(p, i))
     )
+    // Seules les URLs du bucket photo-devis (ou JPEG base64 si l'upload a échoué) sont gardées
+    uploadedPhotos = uploadedPhotos.map(safePhotoUrl).filter(Boolean)
 
     // Nouvelle demande : INSERT (bloquant — sécurité)
     const sbRes = await fetch(`${process.env.SUPABASE_URL}/rest/v1/reservations`, {
@@ -132,19 +137,19 @@ module.exports = async (req, res) => {
   const htmlBody = isQuote
     ? `<div style="font-family:sans-serif;max-width:500px;margin:0 auto">
         <h2 style="color:#c9a84c">Honey Locks 🍯</h2>
-        <p>Bonjour ${prenom_},</p>
+        <p>Bonjour ${esc(prenom_)},</p>
         <p>Voici ton devis personnalisé :</p>
         <table style="width:100%;border-collapse:collapse">
-          <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prestation</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${service}</td></tr>
-          <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prix</strong></td><td style="padding:8px;border-bottom:1px solid #eee;color:#c9a84c;font-size:18px"><strong>${prixStr}€</strong></td></tr>
+          <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prestation</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(service)}</td></tr>
+          <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prix</strong></td><td style="padding:8px;border-bottom:1px solid #eee;color:#c9a84c;font-size:18px"><strong>${esc(prixStr)}€</strong></td></tr>
         </table>
-        ${message ? `<p style="margin-top:16px;padding:12px;background:#f9f9f9;border-radius:8px">${message}</p>` : ''}
+        ${message ? `<p style="margin-top:16px;padding:12px;background:#f9f9f9;border-radius:8px">${esc(message).replace(/\n/g, '<br>')}</p>` : ''}
         <p style="margin-top:20px">Maintenant que tu as ton devis, tu peux réserver ton créneau directement ici 👉 <a href="https://honeylocks.fr">https://honeylocks.fr</a></p>
         <p style="color:#999;font-size:12px">Honey Locks · Lyon · Disponible 7j/7</p>
       </div>`
     : `<div style="font-family:sans-serif;max-width:500px;margin:0 auto">
         <h2 style="color:#c9a84c">Honey Locks 🍯</h2>
-        <p>Bonjour ${prenom_},</p>
+        <p>Bonjour ${esc(prenom_)},</p>
         <p>Ta demande de devis a bien été envoyée ! Tu recevras ton devis très rapidement. Pense à vérifier tes spams 🍯</p>
         <p style="color:#999;font-size:12px">Honey Locks · Lyon · Disponible 7j/7</p>
       </div>`
@@ -167,7 +172,7 @@ module.exports = async (req, res) => {
       ? `<div style="margin-top:16px">
           <p style="margin:0 0 8px;font-weight:700;color:#7a5c00;font-size:13px">🖼 Photos jointes (${uploadedPhotos.length})</p>
           <div style="display:flex;flex-wrap:wrap;gap:8px">
-            ${uploadedPhotos.map(src => `<a href="${src}"><img src="${src}" width="140" height="140" style="width:140px;height:140px;object-fit:cover;border-radius:8px;border:1px solid #eee" alt="photo devis"></a>`).join('')}
+            ${uploadedPhotos.map(src => `<a href="${esc(src)}"><img src="${esc(src)}" width="140" height="140" style="width:140px;height:140px;object-fit:cover;border-radius:8px;border:1px solid #eee" alt="photo devis"></a>`).join('')}
           </div>
         </div>`
       : ''
@@ -180,10 +185,10 @@ module.exports = async (req, res) => {
           <div style="font-family:sans-serif;max-width:500px;margin:0 auto;color:#222">
             <h2 style="color:#c9a84c">Nouvelle demande de devis 🍯</h2>
             <table style="width:100%;border-collapse:collapse">
-              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Instagram</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${nom || '—'}</td></tr>
-              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Email</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${email}</td></tr>
-              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prestation</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${service || '—'}</td></tr>
-              ${message ? `<tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Message</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${message}</td></tr>` : ''}
+              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Instagram</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(nom || '—')}</td></tr>
+              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Email</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(email)}</td></tr>
+              <tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Prestation</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(service || '—')}</td></tr>
+              ${message ? `<tr><td style="padding:8px;border-bottom:1px solid #eee"><strong>Message</strong></td><td style="padding:8px;border-bottom:1px solid #eee">${esc(message).replace(/\n/g, '<br>')}</td></tr>` : ''}
             </table>
             ${photosHtml}
             <p style="margin-top:16px;font-size:13px;color:#666">Connecte-toi à l'admin sur <a href="https://honeylocks.fr">honeylocks.fr</a> pour envoyer le devis.</p>
