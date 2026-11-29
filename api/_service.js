@@ -48,6 +48,11 @@ function buildServiceRows(service, baseService, baseSize, optsData) {
     const coif = formatService(service || baseService).endsWith(COIF_AVEC) ||
       opts.some(o => o && (o.key === 'coif-prot' || isCoif(o.name)))
     baseName = formatService(baseName).replace(/ · (Avec|Sans) coiffure protectrice.*$/, '')
+    // Taille : Medium arrive en option (+5€), mais Large (+0€) n'est ni dans baseService ni dans les options :
+    // on la reprend du libellé complet si elle n'apparaît nulle part.
+    const taille = / · (Taille (?:Medium|Large))\b/.exec(formatService(service || baseService))
+    if (taille && !/ · Taille /.test(baseName) && !opts.some(o => o && /^taille /i.test((o.name || '').trim())))
+      baseName += ' · ' + taille[1]
     opts = opts.filter(o => o && !(o.key === 'coif-prot' || isCoif(o.name) || isSansCoif(o.name)))
     opts.push(coif ? { name: 'Avec coiffure protectrice', price: 5 } : { name: COIF_SANS, price: 0 })
   }
