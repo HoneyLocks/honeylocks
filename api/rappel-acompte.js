@@ -2,6 +2,7 @@ const { requireAdmin, isAdmin } = require('./_auth')
 const nodemailer = require('nodemailer')
 const { formatService } = require('./_service')
 const { esc } = require('./_html')
+const { acompteRdv } = require('./_acompte')
 
 function makeTransport() {
   return nodemailer.createTransport({
@@ -21,7 +22,7 @@ module.exports = async (req, res) => {
 
   const { nom, email, slot, acompte } = req.body
   const service = formatService(req.body.service)
-  const montant = parseFloat(acompte) > 0 ? parseFloat(acompte) : 5
+  const montant = acompteRdv({ acompte }, service)
   if (!email) return res.status(400).json({ error: 'email requis' })
 
   try {

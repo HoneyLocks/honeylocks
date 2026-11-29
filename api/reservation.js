@@ -1,4 +1,4 @@
-const { nextSlot, blocksNext, daySlots, majorationOf, checkCreneau, ACOMPTE_DEPART, isDepart } = require('./_slots')
+const { nextSlot, blocksNext, daySlots, majorationOf, checkCreneau, parisNow, rappelDejaPasse, marquerRappel, ACOMPTE_DEPART, isDepart } = require('./_slots')
 const { calculer } = require('./_tarifs')
 const { formatService } = require('./_service')
 const { isAdmin } = require('./_auth')
@@ -204,7 +204,7 @@ module.exports = async (req, res) => {
   const clientLabel = nom ? '@' + nom : (email || 'Cliente')
   const icsContent = dtstart ? buildIcs({
     uid,
-    summary: icsText((service || 'RDV') + ' — ' + clientLabel),
+    summary: icsText((formatService(service) || 'RDV') + ' — ' + clientLabel),
     description: 'Cliente : ' + icsText(clientLabel) + '\\nEmail : ' + icsText(email || '—') + (majoration > 0 ? '\\nMajoration créneau : +' + majoration + '€' : '') + '\\nPrix : ' + prixNum + '€\\nAcompte : ' + acompteNum + '€',
     dtstart,
     dtend,
@@ -242,11 +242,10 @@ module.exports = async (req, res) => {
 
   const transport = makeTransport()
 
-  // Vérifier si la réservation est pour demain (le cron 9h30 est peut-être déjà passé)
-  const demain = new Date()
-  demain.setDate(demain.getDate() + 1)
-  const dateDemain = demain.toISOString().split('T')[0]
-  const isJPlus1 = date_rdv === dateDemain
+  // RDV pour demain (heure de Paris) réservé APRÈS le cron de 9h30 : rappel de la veille envoyé tout de suite.
+  // Avant 9h30, le cron du matin s'en charge (un seul rappel : marqueur rappel_veille_envoye dans notes).
+  const isJPlus1 = date_rdv === parisNow().tomorrow && rappelDejaPasse()
+  const rowInsere = Array.isArray(sbData) ? sbData[0] : null
 
   // Emails en parallèle (await — garantit l'envoi avant que Vercel ferme la Lambda)
   await Promise.all([
@@ -323,7 +322,7 @@ module.exports = async (req, res) => {
             <p style="color:#999;font-size:12px;margin-top:16px">Honey Locks · Lyon · Disponible 7j/7</p>
           </div>
         `
-      }).then(() => console.log('Rappel J+1 envoyé immédiatement'))
+      }).then(() => { console.log('Rappel J+1 envoyé immédiatement'); if (rowInsere && rowInsere.id != null) return marquerRappel(rowInsere.id, rowInsere.notes, date_rdv) })
         .catch(e => console.error('Rappel J+1 error:', e.message))
     ] : [])
   ])

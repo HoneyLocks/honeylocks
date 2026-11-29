@@ -1,6 +1,6 @@
 const { requireAdmin, isAdmin } = require('./_auth')
-const { esc } = require('./_html')
-const { nextSlot, nextFromTimes, blocksNext } = require('./_slots')
+const { esc, dateFr } = require('./_html')
+const { nextSlot, nextFromTimes, blocksNext, daySlots, majorationOf, checkCreneau } = require('./_slots')
 const nodemailer = require('nodemailer')
 
 function makeTransport() {
@@ -20,35 +20,47 @@ module.exports = async (req, res) => {
     if (!requireAdmin(req, res)) return
     const { id, date_rdv, heure_rdv } = req.body
     if (!id || !date_rdv || !heure_rdv) return res.status(400).json({ error: 'id, date_rdv et heure_rdv requis' })
+    const sbH = { 'apikey': process.env.SUPABASE_KEY, 'Authorization': `Bearer ${process.env.SUPABASE_KEY}` }
+
+    // RDV actuel
+    const curRes = await fetch(`${process.env.SUPABASE_URL}/rest/v1/reservations?id=eq.${encodeURIComponent(id)}&statut=eq.confirm%C3%A9&select=*`, { headers: sbH })
+    const cur = (await curRes.json().catch(() => []))[0]
+    if (!cur) return res.status(404).json({ error: 'introuvable', message: 'Réservation introuvable.' })
+    let notes = {}
+    try { notes = JSON.parse(cur.notes || '{}') || {} } catch (e) {}
+
+    // Nouveau créneau : refusé s'il est déjà occupé (le RDV décalé lui-même n'est pas compté)
+    const slots = await daySlots(date_rdv)
+    let refus
+    try { refus = await checkCreneau({ date: date_rdv, heure: heure_rdv, service: cur.service, admin: true, slots, excludeId: cur.id }) }
+    catch (e) { return res.status(500).json({ error: 'erreur', message: "Le créneau n'a pas pu être vérifié." }) }
+    if (refus) return res.status(409).json({ error: 'creneau', message: refus })
+
+    // Majoration : celle de l'ancien créneau est retirée, celle du nouveau ajoutée (acompte inchangé)
+    const ancienneMaj = parseFloat(notes.majoration) > 0 ? parseFloat(notes.majoration) : 0
+    const nouvelleMaj = majorationOf(slots, heure_rdv)
+    const ancienPrix = parseFloat(String(cur.prix || '').replace('€', '').trim())
+    const patch = { date_rdv, heure_rdv }
+    let nouveauPrix = null
+    if (!isNaN(ancienPrix)) { nouveauPrix = Math.round((ancienPrix - ancienneMaj + nouvelleMaj) * 100) / 100; patch.prix = String(nouveauPrix) }
+    notes.majoration = nouvelleMaj
+    // Départ de locks / vanilles décalé : le créneau bloqué en plus suit le nouveau RDV
+    if (blocksNext(cur.service)) notes.bloque_suivant = await nextSlot(date_rdv, heure_rdv, slots)
+    // Nouveau jour : le rappel de la veille devra repartir pour la nouvelle date
+    if (notes.rappel_veille_envoye && notes.rappel_veille_envoye !== date_rdv) delete notes.rappel_veille_envoye
+    patch.notes = JSON.stringify(notes)
 
     const sbRes = await fetch(
-      `${process.env.SUPABASE_URL}/rest/v1/reservations?id=eq.${id}&statut=eq.confirmé`,
-      {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': process.env.SUPABASE_KEY,
-          'Authorization': `Bearer ${process.env.SUPABASE_KEY}`,
-          'Prefer': 'return=representation'
-        },
-        body: JSON.stringify({ date_rdv, heure_rdv })
-      }
+      `${process.env.SUPABASE_URL}/rest/v1/reservations?id=eq.${encodeURIComponent(id)}&statut=eq.confirm%C3%A9`,
+      { method: 'PATCH', headers: { ...sbH, 'Content-Type': 'application/json', 'Prefer': 'return=representation' }, body: JSON.stringify(patch) }
     )
-    const sbData = await sbRes.json()
-    const row = Array.isArray(sbData) ? sbData[0] : null
-    if (!row) return res.status(500).json({ error: 'Réservation introuvable ou non mise à jour' })
-
-    // Départ de locks / vanilles décalé : le créneau bloqué en plus suit le nouveau RDV
-    if (blocksNext(row.service)) {
-      let notes = {}
-      try { notes = JSON.parse(row.notes || '{}') || {} } catch (e) {}
-      notes.bloque_suivant = await nextSlot(date_rdv, heure_rdv)
-      await fetch(`${process.env.SUPABASE_URL}/rest/v1/reservations?id=eq.${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', 'apikey': process.env.SUPABASE_KEY, 'Authorization': `Bearer ${process.env.SUPABASE_KEY}` },
-        body: JSON.stringify({ notes: JSON.stringify(notes) })
-      }).catch(e => console.error('[admin-bookings] maj bloque_suivant:', e.message))
+    const sbData = await sbRes.json().catch(() => null)
+    if (!sbRes.ok) {
+      if (sbRes.status === 409 || (sbData && sbData.code === '23505')) return res.status(409).json({ error: 'creneau', message: 'Ce créneau est déjà occupé.' })
+      return res.status(500).json({ error: 'erreur', message: "Le décalage n'a pas pu être enregistré." })
     }
+    const row = Array.isArray(sbData) ? sbData[0] : null
+    if (!row) return res.status(500).json({ error: 'erreur', message: "Le décalage n'a pas pu être enregistré." })
 
     if (row.cliente_email) {
       const transport = makeTransport()
@@ -60,14 +72,14 @@ module.exports = async (req, res) => {
           <div style="font-family:sans-serif;max-width:500px;margin:0 auto">
             <h2 style="color:#c9a84c">Honey Locks 🍯</h2>
             <p>Bonjour ${esc(row.cliente_nom || 'Cliente')},</p>
-            <p>Ton rendez-vous a été modifié. Nouveau créneau : <strong>${esc(date_rdv)}</strong> à <strong>${esc(heure_rdv)}</strong> 🍯</p>
+            <p>Ton rendez-vous a été modifié. Nouveau créneau : <strong>${esc(dateFr(date_rdv, heure_rdv))}</strong> 🍯</p>
             <p style="color:#999;font-size:12px;margin-top:16px">Honey Locks · Lyon · Disponible 7j/7</p>
           </div>
         `
       }).catch(e => console.error('[admin-bookings] email décalage erreur:', e.message))
     }
 
-    return res.status(200).json({ success: true })
+    return res.status(200).json({ success: true, prix: nouveauPrix, ancien_prix: isNaN(ancienPrix) ? null : ancienPrix, majoration: nouvelleMaj, ancienne_majoration: ancienneMaj })
   }
 
   if (req.method !== 'GET') return res.status(405).end()

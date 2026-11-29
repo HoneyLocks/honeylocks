@@ -1,3 +1,5 @@
+const { acompteRdv } = require('./_acompte')
+
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
 
@@ -19,8 +21,7 @@ module.exports = async (req, res) => {
       const bookings = (Array.isArray(rows) ? rows : []).map(row => {
         let notes = {}
         try { notes = JSON.parse(row.notes || '{}') || {} } catch (e) {}
-        const acompte = parseFloat(notes.acompte)
-        return { date_rdv: row.date_rdv, heure_rdv: row.heure_rdv, acompte: acompte > 0 ? acompte : 20 }
+        return { date_rdv: row.date_rdv, heure_rdv: row.heure_rdv, acompte: acompteRdv(notes, row.service) }
       })
       return res.status(200).json({ bookings })
     } catch (e) {

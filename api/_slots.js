@@ -58,17 +58,17 @@ const sbHeaders = () => ({ 'apikey': process.env.SUPABASE_KEY, 'Authorization': 
 
 // Date (AAAA-MM-JJ) et heure actuelles à Paris
 function parisNow(now = new Date()) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false })
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
     .formatToParts(now).map(x => [x.type, x.value]))
   const today = `${p.year}-${p.month}-${p.day}`
   const d = new Date(Date.UTC(+p.year, +p.month - 1, +p.day + 1))
-  return { today, tomorrow: d.toISOString().slice(0, 10), hour: parseInt(p.hour, 10) % 24 }
+  return { today, tomorrow: d.toISOString().slice(0, 10), hour: parseInt(p.hour, 10) % 24, minute: parseInt(p.minute, 10) }
 }
 
 // RDV confirmés du jour : [{ heure_rdv, service, notes }]
 async function dayBookings(date) {
   const r = await fetch(
-    `${process.env.SUPABASE_URL}/rest/v1/reservations?date_rdv=eq.${encodeURIComponent(date)}&statut=eq.confirm%C3%A9&select=heure_rdv,service,notes`,
+    `${process.env.SUPABASE_URL}/rest/v1/reservations?date_rdv=eq.${encodeURIComponent(date)}&statut=eq.confirm%C3%A9&select=id,heure_rdv,service,notes`,
     { headers: sbHeaders() }
   )
   if (!r.ok) throw new Error('lecture reservations ' + r.status)
@@ -83,12 +83,13 @@ async function dayBookings(date) {
     libre (ni RDV, ni bloqué par un départ juste avant) ; départ de locks / vanilles : créneau suivant libre ;
     prestation hors devis : aucune autre prestation hors Retwist/Démêlage ce jour-là.
 */
-async function checkCreneau({ date, heure, service, devis, admin, slots, now }) {
+async function checkCreneau({ date, heure, service, devis, admin, slots, now, excludeId }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || toMin(heure) === null) return 'Date ou heure du créneau invalide.'
   const times = (slots && slots.length ? slots : DEFAULT_TIMES.map(t => ({ time: t, on: false }))).map(s => s.time)
   const bookings = await dayBookings(date)
   const booked = new Set()
   for (const b of bookings) {
+    if (excludeId != null && String(b.id) === String(excludeId)) continue   // RDV que l'on décale
     let n = {}
     try { n = JSON.parse(b.notes || '{}') || {} } catch (e) {}
     const suivant = n.bloque_suivant !== undefined ? n.bloque_suivant : (blocksNext(b.service) ? nextFromTimes(times, b.heure_rdv) : null)
@@ -112,4 +113,21 @@ async function checkCreneau({ date, heure, service, devis, admin, slots, now }) 
   return null
 }
 
-module.exports = { checkCreneau, parisNow, ACOMPTE_DEPART, isDepart, nextSlot, nextFromTimes, blocksNext, daySlots, majorationOf, toMin, DEFAULT_TIMES }
+// Rappel de la veille : heure du cron cron-job.org (Europe/Paris) et marqueur « déjà envoyé » dans notes
+const HEURE_RAPPEL = { hour: 9, minute: 30 }
+const rappelDejaPasse = (now) => { const p = parisNow(now); return p.hour > HEURE_RAPPEL.hour || (p.hour === HEURE_RAPPEL.hour && p.minute >= HEURE_RAPPEL.minute) }
+
+// Ajoute { rappel_veille_envoye: date_rdv } aux notes d'un RDV (aucune autre donnée modifiée)
+async function marquerRappel(id, notesActuelles, dateRdv) {
+  let n = {}
+  try { n = typeof notesActuelles === 'string' ? (JSON.parse(notesActuelles || '{}') || {}) : (notesActuelles || {}) } catch (e) {}
+  n.rappel_veille_envoye = dateRdv
+  const r = await fetch(`${process.env.SUPABASE_URL}/rest/v1/reservations?id=eq.${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { ...sbHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ notes: JSON.stringify(n) })
+  })
+  if (!r.ok) console.error('[rappel] marqueur non enregistré pour', id, r.status)
+}
+
+module.exports = { rappelDejaPasse, marquerRappel, checkCreneau, parisNow, ACOMPTE_DEPART, isDepart, nextSlot, nextFromTimes, blocksNext, daySlots, majorationOf, toMin, DEFAULT_TIMES }

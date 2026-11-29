@@ -12,6 +12,12 @@ const isSansCoif = s => /^sans coiffure protectrice/i.test((s || '').trim())
 // Coiffure protectrice : une seule mention, "Avec … (+5€)" si elle a été prise, sinon "Sans …".
 function formatService(svc) {
   svc = (svc || '').toString()
+  // Retwist sur devis sans coiffure protectrice : jamais « + Coiffure » et « Sans coiffure » ensemble
+  if (/^retwist/i.test(svc) && /(^| · )sans coiffure protectrice/i.test(svc)) {
+    const rOthers = []
+    svc.split(' · ').slice(1).forEach(raw => { const p = raw.trim(); if (p && !/^sans coiffure protectrice/i.test(p) && rOthers.indexOf(p) === -1) rOthers.push(p) })
+    return ['Retwist'].concat(rOthers).concat(['Sans coiffure protectrice (−5€)']).join(' · ')
+  }
   if (svc.indexOf('Départ de locks') !== 0) return svc
   let tech = null, len = null, size = null, coif = false
   const others = []
@@ -57,6 +63,15 @@ function buildServiceRows(service, baseService, baseSize, optsData) {
       baseName += ' · ' + taille[1]
     opts = opts.filter(o => o && !(o.key === 'coif-prot' || isCoif(o.name) || isSansCoif(o.name)))
     opts.push(coif ? { name: 'Avec coiffure protectrice', price: 5 } : { name: COIF_SANS, price: 0 })
+  }
+
+  // Retwist sur devis sans coiffure protectrice : prestation « Retwist » + ligne « −5€ Sans coiffure protectrice »
+  else if (/^retwist/i.test((baseService || service || '').trim()) && /(^| · )sans coiffure protectrice/i.test(service || '')) {
+    baseName = baseService
+      ? String(baseService).replace(/\s*\+\s*coiffure\s*$/i, '')
+      : formatService(service).replace(/ · Sans coiffure protectrice.*$/, '')
+    opts = opts.filter(o => o && !isSansCoif(o.name))
+    opts.push({ name: COIF_SANS, price: -5 })
   }
 
   const tdBase = 'padding:8px;border-bottom:1px solid #eee'

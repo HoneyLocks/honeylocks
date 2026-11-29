@@ -2,6 +2,8 @@ const nodemailer = require('nodemailer')
 const { buildServiceRows } = require('./_service')
 const { requireCron } = require('./_auth')
 const { esc } = require('./_html')
+const { acompteRdv } = require('./_acompte')
+const { parisNow, marquerRappel } = require('./_slots')
 
 function makeTransport() {
   return nodemailer.createTransport({
@@ -30,9 +32,8 @@ module.exports = async (req, res) => {
   // Envoie des mails aux clientes : réservé au cron (secret CRON_SECRET), sinon 401 sans rien envoyer
   if (!requireCron(req, res)) return
 
-  const demain = new Date()
-  demain.setDate(demain.getDate() + 1)
-  const dateDemain = demain.toISOString().split('T')[0]
+  // « Demain » à l'heure de Paris
+  const dateDemain = parisNow().tomorrow
 
   // Récupérer les réservations de demain
   const response = await fetch(
@@ -52,17 +53,19 @@ module.exports = async (req, res) => {
   }
 
   const transport = makeTransport()
-  let envoyes = 0
+  let envoyes = 0, deja = 0
 
   for (const rdv of reservations) {
     if (!rdv.cliente_email) continue
     try {
       let noteData = {}
-      try { noteData = JSON.parse(rdv.notes || '{}') } catch(e) {}
+      try { noteData = JSON.parse(rdv.notes || '{}') || {} } catch(e) {}
+      // Un seul rappel de la veille par RDV (déjà envoyé à la réservation, ou cron relancé)
+      if (noteData.rappel_veille_envoye === rdv.date_rdv) { deja++; continue }
       const rdvBaseService = noteData.baseService || null
       const rdvBaseSize = noteData.baseSize || null
       const rdvOpts = noteData.opts || []
-      const rdvAcompte = noteData.acompte || 5
+      const rdvAcompte = acompteRdv(noteData, rdv.service)
       const rdvPrix = parseFloat((rdv.prix || '0').toString().replace('€', '').trim()) || 0
       const rdvReste = Math.max(0, rdvPrix - rdvAcompte)
       const rdvMaj = parseFloat(noteData.majoration) > 0 ? parseFloat(noteData.majoration) : 0
@@ -94,10 +97,11 @@ module.exports = async (req, res) => {
         `
       })
       envoyes++
+      await marquerRappel(rdv.id, rdv.notes, rdv.date_rdv)
     } catch (e) {
       console.error('Rappel error for', rdv.cliente_email, ':', e.message)
     }
   }
 
-  res.status(200).json({ success: true, rappels_envoyes: envoyes })
+  res.status(200).json({ success: true, rappels_envoyes: envoyes, deja_envoyes: deja })
 }

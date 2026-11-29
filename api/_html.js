@@ -17,4 +17,14 @@ function safePhotoUrl(src) {
 // Valeur d'une ligne du fichier calendrier .ics : pas de retour à la ligne ni de séparateurs iCal
 const icsText = s => String(s == null ? '' : s).replace(/[\r\n]+/g, ' ').replace(/([,;\\])/g, '\\$1')
 
-module.exports = { esc, safePhotoUrl, icsText }
+// Date lisible en français : "2026-12-10" (+ "10:30") -> "jeudi 10 décembre à 10:30"
+function dateFr(iso, heure) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''))
+  if (!m) return String(iso || '') + (heure ? ' à ' + heure : '')
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
+  const jours = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
+  const mois = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
+  return jours[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + mois[d.getUTCMonth()] + (heure ? ' à ' + heure : '')
+}
+
+module.exports = { esc, safePhotoUrl, icsText, dateFr }

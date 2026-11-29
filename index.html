@@ -909,6 +909,12 @@ function pickFB(el){
    Coiffure protectrice : une seule mention, "Avec … (+5€)" si prise, sinon "Sans …". Copie conforme : api/_service.js */
 function formatService(svc){
   svc=(svc||'').toString();
+  /* Retwist sur devis sans coiffure protectrice : jamais « + Coiffure » et « Sans coiffure » ensemble */
+  if(/^retwist/i.test(svc)&&/(^| · )sans coiffure protectrice/i.test(svc)){
+    var rOthers=[];
+    svc.split(' · ').slice(1).forEach(function(raw){var p=raw.trim();if(p&&!/^sans coiffure protectrice/i.test(p)&&rOthers.indexOf(p)===-1)rOthers.push(p);});
+    return ['Retwist'].concat(rOthers).concat(['Sans coiffure protectrice (−5€)']).join(' · ');
+  }
   if(svc.indexOf('Départ de locks')!==0)return svc;
   var tech=null,len=null,size=null,coif=false,others=[];
   svc.split(' · ').forEach(function(raw){
@@ -1046,15 +1052,18 @@ function loginExisting(){
         S.quotedName=data.name||em.split('@')[0];
         S.name=data.service||null;
         var _bp=data.price;
-        res.innerHTML='<div class="note" style="margin-top:0"><strong>Bonjour '+escHtml(S.quotedName)+' 🍯</strong><br>Ton devis validé Retwist + Coiffure protectrice au choix : <strong style="color:var(--honey-light)">'+_bp+'€</strong>.</div>'
-          +'<label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin:14px 0 4px">'
+        /* Texte et options selon le service réel du devis (Retwist : mèches + sans coiffure ; Démêlage : aucune option) */
+        var _do=_devisOptions(S.name);
+        var _svcTxt=/^retwist/i.test((S.name||'').trim())?'Retwist + Coiffure protectrice au choix':escHtml(S.name||'');
+        res.innerHTML='<div class="note" style="margin-top:0"><strong>Bonjour '+escHtml(S.quotedName)+' 🍯</strong><br>Ton devis validé'+(_svcTxt?' '+_svcTxt:'')+' : <strong style="color:var(--honey-light)">'+_bp+'€</strong>.</div>'
+          +(_do.meches?'<label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin:14px 0 4px">'
           +'<input type="checkbox" id="e-meches" style="margin-top:3px;accent-color:var(--honey);width:16px;height:16px;flex-shrink:0">'
           +'<span style="font-size:14px;color:var(--dim)">Vanilles + mèches bouclées <span style="color:var(--honey)">(+20€, mèches non comprises)</span></span>'
-          +'</label>'
-          +'<label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin:4px 0 14px">'
+          +'</label>':'')
+          +(_do.sansCoif?'<label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin:4px 0 14px">'
           +'<input type="checkbox" id="e-sans-coif" style="margin-top:3px;accent-color:var(--honey);width:16px;height:16px;flex-shrink:0">'
           +'<span style="font-size:14px;color:var(--dim)">Sans coiffure protectrice <span style="color:var(--honey)">(-5€)</span></span>'
-          +'</label>'
+          +'</label>':'<div style="height:14px"></div>')
           +'<label style="font-size:13.5px;font-weight:600;display:block;margin-bottom:6px">As-tu une inspiration ? Montre-la moi 🍯 <span style="font-weight:400;color:var(--dim)">(optionnel)</span></label>'
           +'<div class="photos" id="e-inspo"></div>'
           +'<button class="btn" style="margin-top:14px;width:100%" onclick="bookAfterDevis('+_bp+')">Réserver mon créneau →</button>';
@@ -1069,6 +1078,8 @@ function loginExisting(){
       res.innerHTML='<div class="note" style="border-left-color:var(--danger);margin-top:0"><strong>Erreur réseau.</strong> Réessaie dans un instant.</div>';
     });
 }
+/* Options d'un devis selon son service (copie conforme de devisOptions dans api/_tarifs.js) */
+function _devisOptions(service){return /^retwist/i.test((service||'').toString().trim())?{meches:true,sansCoif:true}:{meches:false,sansCoif:false};}
 function bookAfterDevis(base){var sc=document.getElementById('e-sans-coif');var mc=document.getElementById('e-meches');S.sansCoif=sc?sc.checked:false;S.acompte=ACOMPTE_DEVIS;S.opts=[];if(mc&&mc.checked)S.opts.push({key:'meches',name:'Vanilles + mèches bouclées',price:20});S.price=base+(mc&&mc.checked?20:0)-(S.sansCoif?5:0);
   /* Avant d'afficher les créneaux : RDV confirmé dans les 30 prochains jours pour cet email ? */
   checkExistingBooking(document.getElementById('e-email').value.trim().toLowerCase(),showSlotsAfterDevis);
@@ -1395,9 +1406,7 @@ function loadAdminBookings(){
       seen[row.id]=true;
       var prixNum=parseFloat((row.prix||'0').toString().replace('€','').trim())||0;
       var bkNotes={};try{bkNotes=JSON.parse(row.notes||'{}')||{};}catch(e){}
-      var ac=parseFloat(bkNotes.acompte);
-      /* Repli pour les anciens RDV sans acompte enregistré uniquement (tarifs d'avant) : les nouvelles réservations ont toujours notes.acompte. */
-      if(!(ac>0))ac=row.service&&(row.service.includes('Retwist')||row.service.includes('Démêl')||row.service.includes('Départ'))?20:15;
+      var ac=_acompteRdv(bkNotes,row.service);
       list.push({id:row.id,service:formatService(row.service),slot:_slotLabel(row.date_rdv,row.heure_rdv),slotIso:row.date_rdv||null,heureIso:row.heure_rdv||'',price:prixNum,acompte:ac,status:'confirmed',insta:row.cliente_nom||'',email:row.cliente_email||'',nbLocks:row.nb_locks||'',maj:parseFloat(bkNotes.majoration)>0?parseFloat(bkNotes.majoration):0,acomptePaye:row.acompte_paye||false,curPhotos:Array.isArray(bkNotes.curPhotos)?bkNotes.curPhotos:[],inspoPhotos:Array.isArray(bkNotes.inspoPhotos)?bkNotes.inspoPhotos:[]});
     });
     S.bookings=list;
@@ -1464,6 +1473,9 @@ function refreshAdmin(){
   renderSlotsAdmin();
   renderCalAdmin();
 }
+/* Acompte d'un RDV : règle unique (copie conforme de api/_acompte.js). Acompte enregistré = toujours utilisé ;
+   sinon (vieux RDV) : Départ de locks, Retwist, Démêlage = 20 € ; le reste = 15 €. */
+function _acompteRdv(notes,service){var a=parseFloat(notes&&notes.acompte);if(a>0)return a;var s=(service||'').toString();return (s.indexOf('Retwist')>-1||s.indexOf('Démêl')>-1||s.indexOf('Départ')>-1)?20:15;}
 function escHtml(s){return (s==null?'':s).toString().replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 /* Photos : seulement le bucket Supabase public "photo-devis" ou du JPEG base64 (anciens devis / photos du site). Sinon ignorée. */
 function _safeImg(src){src=(src||'').toString();return(/^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/photo-devis\/[A-Za-z0-9._\/-]+$/.test(src)||/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(src))?src:'';}
@@ -1735,8 +1747,18 @@ function submitReschedule(id){
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({id:id,date_rdv:date_rdv,heure_rdv:heure_rdv})
   }).then(function(r){return r.json();}).then(function(d){
-    if(d.success){S.reschedulingId=null;loadAdminBookings();}
-    else alert('Erreur : '+(d.error||'inconnue'));
+    if(d.success){
+      S.reschedulingId=null;loadAdminBookings();
+      /* Nouveau prix après décalage (majoration de l'ancien créneau retirée, celle du nouveau ajoutée ; acompte inchangé) */
+      var _m='RDV décalé ✅';
+      if(d.prix!=null){
+        _m+='\nNouveau prix : '+d.prix+'€'+(d.majoration>0?' (majoration +'+d.majoration+'€)':'');
+        if(d.ancien_prix!=null&&d.ancien_prix!==d.prix)_m+='\nAncien prix : '+d.ancien_prix+'€'+(d.ancienne_majoration>0?' (majoration +'+d.ancienne_majoration+'€)':'');
+        else _m+='\nPrix inchangé.';
+      }
+      alert(_m);
+    }
+    else alert(d.message?'⚠️ '+d.message:'Erreur : '+(d.error||'inconnue'));
   }).catch(function(){alert('Erreur réseau.');});
 }
 function toggleCreateRdv(){

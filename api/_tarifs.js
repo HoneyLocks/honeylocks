@@ -47,6 +47,9 @@ const FULANI_DERRIERE = { 'Vanilles': 0, 'Nattes': 0, 'Vanilles fausses locks': 
 // Devis (Retwist, Démêlage) : prix du devis validé en base, plus ces ajustements
 const DEVIS_MECHES = { name: 'Vanilles + mèches bouclées', price: 20 }
 const DEVIS_SANS_COIF = -5
+// Options proposées selon le service du devis : Retwist = mèches + sans coiffure ; Démêlage et autres = aucune.
+// Copie conforme côté site : fonction _devisOptions dans index.html.
+const devisOptions = service => /^retwist/i.test(String(service || '').trim()) ? { meches: true, sansCoif: true } : { meches: false, sansCoif: false }
 
 const err = (message) => ({ erreur: message })
 
@@ -91,7 +94,7 @@ function calculer(choix, devis) {
     else if (key === 'vtaille' && t === 'vanille-taille') { if (TAILLES_VANILLES[res.taille]) add('vtaille', 'Taille ' + res.taille, TAILLES_VANILLES[res.taille]) }
     else if (key === 'long' && t === 'vanille-taille' && LONGUEURS_VANILLES[o.val]) add('long', LONGUEURS_VANILLES[o.val].name, LONGUEURS_VANILLES[o.val].price)
     else if (key === 'fulaniBack' && t === 'fulani') { if (FULANI_DERRIERE[choix.fulaniBack]) add('fulaniBack', 'Fausses locks derrière', FULANI_DERRIERE[choix.fulaniBack]) }
-    else if (key === 'meches' && t === 'devis') add('meches', DEVIS_MECHES.name, DEVIS_MECHES.price)
+    else if (key === 'meches' && t === 'devis' && devisOptions(res.name).meches) add('meches', DEVIS_MECHES.name, DEVIS_MECHES.price)
     else if (OPTIONS[key] && OPTIONS[key].types.includes(t)) add(key, OPTIONS[key].name, OPTIONS[key].price)
     else return err('Option non valable pour cette prestation')
   }
@@ -100,11 +103,14 @@ function calculer(choix, devis) {
   if (t === 'vanille-taille' && TAILLES_VANILLES[res.taille] && !vus.has('vtaille')) add('vtaille', 'Taille ' + res.taille, TAILLES_VANILLES[res.taille])
   if (t === 'fulani' && FULANI_DERRIERE[choix.fulaniBack] && !vus.has('fulaniBack')) add('fulaniBack', 'Fausses locks derrière', FULANI_DERRIERE[choix.fulaniBack])
 
-  if (t === 'devis' && choix.sansCoif) { res.sansCoif = true; res.prix += DEVIS_SANS_COIF }
+  if (t === 'devis' && choix.sansCoif) {
+    if (!devisOptions(res.name).sansCoif) return err('Option non valable pour cette prestation')
+    res.sansCoif = true; res.prix += DEVIS_SANS_COIF
+  }
   return res
 }
 
 module.exports = {
   SERVICES, OPTIONS, TECHNIQUES, TAILLES_DEPART, TAILLES_VANILLES, LONGUEURS_VANILLES,
-  FULANI_DEVANT, FULANI_DERRIERE, DEVIS_MECHES, DEVIS_SANS_COIF, calculer,
+  FULANI_DEVANT, FULANI_DERRIERE, DEVIS_MECHES, DEVIS_SANS_COIF, devisOptions, calculer,
 }
